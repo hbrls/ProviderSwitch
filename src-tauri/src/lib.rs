@@ -595,6 +595,11 @@ pub fn run() {
         .setup(|app| {
             let _ = rustls::crypto::ring::default_provider().install_default();
 
+            // 本地使用：无条件强制打开 DevTools
+            if let Some(window) = app.get_webview_window("main") {
+                window.open_devtools();
+            }
+
             #[cfg(unix)]
             crate::config::ensure_private_default_app_config_dir(
                 &crate::config::get_default_app_config_dir(),
