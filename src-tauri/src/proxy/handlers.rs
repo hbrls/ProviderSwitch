@@ -1370,6 +1370,7 @@ async fn handle_responses_for_app(
         .await;
     }
 
+    let response_ctx = ResponseContext::from_request(&ctx);
     process_response(
         response,
         &response_ctx,
@@ -1425,11 +1426,12 @@ async fn handle_codex_native_compaction_response(
     if !status.is_success() || !response.is_sse() {
         return process_response(
             response,
-            ctx,
+            &response_ctx,
             state,
             &CODEX_PARSER_CONFIG,
             false,
             connection_guard,
+            &ctx.provider.id,
         )
         .await;
     }
@@ -1607,14 +1609,16 @@ async fn handle_codex_late_arguments_repair(
     connection_guard: Option<ActiveConnectionGuard>,
 ) -> Result<axum::response::Response, ProxyError> {
     let status = response.status();
+    let response_ctx = ResponseContext::from_request(ctx);
     if !status.is_success() || !response.is_sse() {
         return process_response(
             response,
-            ctx,
+            &response_ctx,
             state,
             &CODEX_PARSER_CONFIG,
             is_stream,
             connection_guard,
+            &ctx.provider.id,
         )
         .await;
     }
@@ -1671,11 +1675,12 @@ async fn handle_codex_xai_native_responses_rewrite(
     if !status.is_success() {
         return process_response(
             response,
-            ctx,
+            &response_ctx,
             state,
             &CODEX_PARSER_CONFIG,
             false,
             connection_guard,
+            &ctx.provider.id,
         )
         .await;
     }
