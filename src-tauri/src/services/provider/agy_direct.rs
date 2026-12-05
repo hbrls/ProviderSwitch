@@ -20,7 +20,6 @@ use crate::mode::operation::{AppWrite, FileChange, OperationReport};
 use crate::mode::state::{op, PendingTarget};
 use crate::provider::Provider;
 use crate::services::agy_account::{keychain, AgyAccountManager};
-use crate::services::sync_protocol::sync_mutex;
 use crate::store::AppState;
 
 use super::agy_editor::{self, AgyEdits, ConfigWrite};
@@ -83,10 +82,6 @@ pub(crate) fn save_from_editor(
         }
     };
     let binding = bound_account_id(&provider);
-    // Take the sync lock first, as restores may project provider configuration.
-    // Snapshots must wait until the login switch has succeeded or the row is restored.
-    let _sync_guard =
-        (binding.is_some() && keychain::supported()).then(|| sync_mutex().blocking_lock());
     let _guard = lock_native_provider_operations(state, &app);
     ProviderService::prepare_new_provider(&app, &mut provider)?;
     // 写文件前先校验，不合法的行连库都不进。
