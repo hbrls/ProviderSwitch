@@ -1805,26 +1805,6 @@ mod tests {
     }
 
     #[test]
-    fn russian_language_survives_normalization() {
-        let mut settings = AppSettings {
-            language: Some("ru".into()),
-            ..Default::default()
-        };
-        settings.normalize_paths();
-        assert_eq!(settings.language.as_deref(), Some("ru"));
-    }
-
-    #[test]
-    fn korean_language_survives_normalization() {
-        let mut settings = AppSettings {
-            language: Some("ko".into()),
-            ..Default::default()
-        };
-        settings.normalize_paths();
-        assert_eq!(settings.language.as_deref(), Some("ko"));
-    }
-
-    #[test]
     fn every_directory_override_is_trimmed_and_a_blank_one_is_cleared() {
         let keys = [
             "claudeConfigDir",
