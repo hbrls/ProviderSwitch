@@ -2,14 +2,13 @@
 
 use super::mcp::parse_mcp_apps;
 use super::parser::parse_deeplink_url;
-use super::prompt::import_prompt_from_deeplink;
 use super::provider::parse_and_merge_config;
 use super::utils::{infer_homepage_from_endpoint, validate_url};
 use super::DeepLinkImportRequest;
+use crate::database::Database;
 use crate::provider::UsageScript;
 use crate::test_support::{EnvVars, TempUserHome};
-use crate::AppType;
-use crate::{store::AppState, Database};
+use crate::{AppState, AppType};
 use base64::prelude::*;
 use std::{env, sync::Arc};
 
@@ -226,13 +225,6 @@ fn test_parse_provider_deeplink_accepts_the_pi_family_apps_with_a_model() {
     }
 }
 
-#[test]
-fn test_parse_prompt_deeplink_accepts_mcode() {
-    let url = "ccswitch://v1/import?resource=prompt&app=mcode&name=Rules&content=IyBoaQ%3D%3D";
-
-    let request = parse_deeplink_url(url).expect("MiniMax Code has a prompt panel");
-    assert_eq!(request.app.as_deref(), Some("mcode"));
-}
 
 /// 读取不清除，按编号确认才清除：前端读到后、显示前被打断（effect 重建、窗口销毁），
 /// 下次读取仍能拿到；期间来了新链接，迟到的旧确认不能把新链接清掉
@@ -336,8 +328,6 @@ fn test_build_gemini_provider_with_model() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: None,
         usage_script: None,
@@ -388,8 +378,6 @@ fn test_build_gemini_provider_without_model() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: None,
         usage_script: None,
@@ -433,8 +421,6 @@ fn test_deeplink_usage_script_does_not_copy_provider_credentials() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: Some(true),
         usage_script: None,
@@ -479,8 +465,6 @@ fn usage_script_request(code: &str, usage_enabled: Option<bool>) -> DeepLinkImpo
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled,
         usage_script: Some(BASE64_STANDARD.encode(code)),
@@ -594,8 +578,6 @@ fn test_deeplink_usage_script_omits_explicit_credentials_that_match_provider() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: Some(true),
         usage_script: None,
@@ -641,8 +623,6 @@ fn test_deeplink_usage_script_preserves_distinct_usage_credentials() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: Some(true),
         usage_script: None,
@@ -693,8 +673,6 @@ fn test_parse_and_merge_config_claude() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: None,
         usage_script: None,
@@ -815,8 +793,6 @@ fn test_parse_and_merge_config_url_override() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: None,
         usage_script: None,
@@ -877,8 +853,6 @@ fn test_build_claude_provider_preserves_custom_env_fields() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: None,
         usage_script: None,
@@ -931,8 +905,6 @@ fn test_build_claude_provider_without_config_unchanged() {
         config_url: None,
         icon_url: None,
         apps: None,
-        content: None,
-        description: None,
         enabled: None,
         usage_enabled: None,
         usage_script: None,
@@ -950,34 +922,6 @@ fn test_build_claude_provider_without_config_unchanged() {
     assert_eq!(env["ANTHROPIC_BASE_URL"], "https://api.example.com");
     // No extras leaked in
     assert_eq!(env.len(), 2);
-}
-
-// =============================================================================
-// Prompt Tests
-// =============================================================================
-
-// Integration-style unit test: prompt import reaches PromptService and resolves
-// live config file paths, so HOME must be isolated before it runs.
-#[test]
-#[serial_test::serial]
-fn test_import_prompt_allows_space_in_base64_content() {
-    let _test_home = TempUserHome::new();
-    let url = "ccswitch://v1/import?resource=prompt&app=codex&name=PromptPlus&content=Pj4+";
-    let request = parse_deeplink_url(url).unwrap();
-
-    // URL decoded content may have "+" become space
-    assert_eq!(request.content.as_deref(), Some("Pj4 "));
-
-    let db = Arc::new(Database::memory().expect("create memory db"));
-    let state = AppState::new(db.clone());
-
-    let prompt_id = import_prompt_from_deeplink(&state, request.clone()).expect("import prompt");
-
-    let prompts = state.db.get_prompts(&AppType::Codex).expect("get prompts");
-    let prompt = prompts.get(&prompt_id).expect("prompt saved");
-
-    assert_eq!(prompt.content, ">>>");
-    assert_eq!(prompt.name, request.name.unwrap());
 }
 
 // =============================================================================
@@ -1003,36 +947,6 @@ fn test_parse_mcp_apps() {
 
     let err = parse_mcp_apps("invalid").unwrap_err();
     assert!(err.to_string().contains("Invalid app"));
-}
-
-#[test]
-fn test_parse_prompt_deeplink() {
-    let content = "Hello World";
-    let content_b64 = BASE64_STANDARD.encode(content);
-    let url = format!(
-        "ccswitch://v1/import?resource=prompt&app=claude&name=test&content={}&description=desc&enabled=true",
-        content_b64
-    );
-
-    let request = parse_deeplink_url(&url).unwrap();
-    assert_eq!(request.resource, "prompt");
-    assert_eq!(request.app.unwrap(), "claude");
-    assert_eq!(request.name.unwrap(), "test");
-    assert_eq!(request.content.unwrap(), content_b64);
-    assert_eq!(request.description.unwrap(), "desc");
-    assert!(request.enabled.unwrap());
-}
-
-#[test]
-fn test_parse_grokbuild_prompt_deeplink() {
-    let content_b64 = BASE64_STANDARD.encode("Grok instructions");
-    let url = format!(
-        "ccswitch://v1/import?resource=prompt&app=grokbuild&name=test&content={content_b64}"
-    );
-
-    let request = parse_deeplink_url(&url).expect("parse Grok Build prompt deeplink");
-
-    assert_eq!(request.app.as_deref(), Some("grokbuild"));
 }
 
 #[test]
@@ -2161,27 +2075,6 @@ fn agy_deeplink_mcp_import_merges_apps_and_writes_native_config() {
     assert!(parse_mcp_apps("agy,invalid").is_err());
 }
 
-#[test]
-#[serial_test::serial]
-fn agy_deeplink_prompt_import_respects_activation() {
-    let _home = TempUserHome::new();
-    let state = AppState::new(Arc::new(Database::memory().unwrap()));
-    let content = BASE64_URL_SAFE_NO_PAD.encode("Agy instructions");
-    let path = crate::prompt_files::prompt_file_path(&AppType::Agy).unwrap();
-    for enabled in [false, true] {
-        let request = parse_deeplink_url(&format!("ccswitch://v1/import?resource=prompt&app=agy&name=Test-{enabled}&content={content}&enabled={enabled}")).unwrap();
-        let id = import_prompt_from_deeplink(&state, request).unwrap();
-        assert_eq!(
-            state.db.get_prompts(&AppType::Agy).unwrap()[&id].content,
-            "Agy instructions"
-        );
-        assert_eq!(path.exists(), enabled);
-    }
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "Agy instructions");
-    assert!(!crate::gemini_config::get_gemini_dir()
-        .join("GEMINI.md")
-        .exists());
-}
 
 #[test]
 #[cfg(unix)]
