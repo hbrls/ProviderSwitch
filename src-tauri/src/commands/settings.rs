@@ -24,35 +24,6 @@ fn merge_settings_for_save(
     mut incoming: crate::settings::AppSettings,
     existing: &crate::settings::AppSettings,
 ) -> crate::settings::AppSettings {
-    match (&mut incoming.webdav_sync, &existing.webdav_sync) {
-        // incoming 没有 webdav → 保留现有
-        (None, _) => {
-            incoming.webdav_sync = existing.webdav_sync.clone();
-        }
-        // incoming 有 webdav 但密码为空，且现有有密码 → 填回现有密码
-        // （get_settings_for_frontend 总是清空密码，所以通过 save_settings
-        //   传入的空密码意味着"保持现有"而非"用户主动清空"）
-        (Some(incoming_sync), Some(existing_sync))
-            if incoming_sync.password.is_empty() && !existing_sync.password.is_empty() =>
-        {
-            incoming_sync.password = existing_sync.password.clone();
-        }
-        _ => {}
-    }
-    match (&mut incoming.s3_sync, &existing.s3_sync) {
-        // incoming 没有 s3 → 保留现有
-        (None, _) => {
-            incoming.s3_sync = existing.s3_sync.clone();
-        }
-        // incoming 有 s3 但密钥为空，且现有有密钥 → 填回现有密钥
-        (Some(incoming_sync), Some(existing_sync))
-            if incoming_sync.secret_access_key.is_empty()
-                && !existing_sync.secret_access_key.is_empty() =>
-        {
-            incoming_sync.secret_access_key = existing_sync.secret_access_key.clone();
-        }
-        _ => {}
-    }
     // local_migrations 是纯后端状态（迁移完成标记），前端没有合法的修改场景，
     // 无条件取现有值。若按 incoming 透传：后端清掉 marker（如关闭统一会话
     // 开关）后、前端 query 缓存刷新前的一次全量保存会把旧 marker 重放回来，
@@ -553,120 +524,8 @@ mod tests {
     use super::merge_settings_for_save;
     use crate::settings::{
         AppSettings, CodexOfficialHistoryUnifyMigration, CodexProviderTemplateMigration,
-        CodexThirdPartyHistoryProviderBucketMigration, LocalMigrations, S3SyncSettings,
-        WebDavSyncSettings,
+        CodexThirdPartyHistoryProviderBucketMigration, LocalMigrations,
     };
-
-    #[test]
-    fn save_settings_preserves_backend_owned_fields_and_omitted_sync_configs() {
-        let existing = AppSettings {
-            lightweight_mode: true,
-            proxy_client_host: Some("172.25.144.1".to_string()),
-            webdav_sync: Some(WebDavSyncSettings {
-                base_url: "https://dav.example.com".to_string(),
-                username: "alice".to_string(),
-                password: "secret".to_string(),
-                ..WebDavSyncSettings::default()
-            }),
-            s3_sync: Some(S3SyncSettings {
-                bucket: "bucket".to_string(),
-                access_key_id: "ak".to_string(),
-                secret_access_key: "s3-secret".to_string(),
-                ..S3SyncSettings::default()
-            }),
-            ..AppSettings::default()
-        };
-
-        let merged = merge_settings_for_save(AppSettings::default(), &existing);
-        assert!(merged.lightweight_mode);
-        assert_eq!(merged.proxy_client_host.as_deref(), Some("172.25.144.1"));
-        assert_eq!(
-            merged.webdav_sync.as_ref().map(|v| v.base_url.as_str()),
-            Some("https://dav.example.com")
-        );
-        assert_eq!(
-            merged
-                .s3_sync
-                .as_ref()
-                .map(|v| v.secret_access_key.as_str()),
-            Some("s3-secret")
-        );
-
-        // Explicit incoming sync settings replace the previous values.
-        let incoming = AppSettings {
-            webdav_sync: Some(WebDavSyncSettings {
-                base_url: "https://dav.new.example.com".to_string(),
-                username: "new".to_string(),
-                password: "new-pass".to_string(),
-                ..WebDavSyncSettings::default()
-            }),
-            ..AppSettings::default()
-        };
-        let replaced = merge_settings_for_save(incoming, &existing);
-        assert_eq!(
-            replaced.webdav_sync.as_ref().map(|v| v.base_url.as_str()),
-            Some("https://dav.new.example.com")
-        );
-        assert_eq!(
-            replaced.webdav_sync.as_ref().map(|v| v.password.as_str()),
-            Some("new-pass")
-        );
-    }
-
-    /// Frontend receives redacted empty secrets from `get_settings_for_frontend()`;
-    /// saving a spread settings object must never wipe stored credentials.
-    #[test]
-    fn save_settings_preserves_existing_secrets_when_incoming_is_empty() {
-        let existing = AppSettings {
-            webdav_sync: Some(WebDavSyncSettings {
-                base_url: "https://dav.example.com".to_string(),
-                username: "alice".to_string(),
-                password: "secret".to_string(),
-                ..WebDavSyncSettings::default()
-            }),
-            s3_sync: Some(S3SyncSettings {
-                bucket: "bucket".to_string(),
-                access_key_id: "ak".to_string(),
-                secret_access_key: "s3-secret".to_string(),
-                ..S3SyncSettings::default()
-            }),
-            ..AppSettings::default()
-        };
-        let incoming = AppSettings {
-            webdav_sync: Some(WebDavSyncSettings {
-                base_url: "https://dav.example.com".to_string(),
-                username: "alice".to_string(),
-                password: String::new(),
-                ..WebDavSyncSettings::default()
-            }),
-            s3_sync: Some(S3SyncSettings {
-                bucket: "bucket".to_string(),
-                access_key_id: "ak".to_string(),
-                secret_access_key: String::new(),
-                ..S3SyncSettings::default()
-            }),
-            ..AppSettings::default()
-        };
-        let merged = merge_settings_for_save(incoming.clone(), &existing);
-        assert_eq!(
-            merged.webdav_sync.as_ref().map(|v| v.password.as_str()),
-            Some("secret")
-        );
-        assert_eq!(
-            merged
-                .s3_sync
-                .as_ref()
-                .map(|v| v.secret_access_key.as_str()),
-            Some("s3-secret")
-        );
-
-        // Both empty stays empty without panicking.
-        let both_empty = merge_settings_for_save(incoming.clone(), &incoming);
-        assert_eq!(
-            both_empty.webdav_sync.as_ref().map(|v| v.password.as_str()),
-            Some("")
-        );
-    }
 
     #[test]
     fn save_settings_always_keeps_backend_local_migrations_authoritative() {
