@@ -196,14 +196,8 @@ export function useSettings(): UseSettingsResult {
       }
 
       try {
-        const {
-          webdavSync: _ignoredWebdavSync,
-          s3Sync: _ignoredS3Sync,
-          ...restSettings
-        } = mergedSettings;
-
         const payload: Settings = {
-          ...restSettings,
+          ...mergedSettings,
           ...sanitizeDirectoryFields(mergedSettings),
           language: mergedSettings.language,
         };
@@ -315,14 +309,8 @@ export function useSettings(): UseSettingsResult {
       try {
         const sanitizedAppDir = sanitizeDir(appConfigDir);
         const previousAppDir = initialAppConfigDir;
-        const {
-          webdavSync: _ignoredWebdavSync,
-          s3Sync: _ignoredS3Sync,
-          ...restSettings
-        } = mergedSettings;
-
         const payload: Settings = {
-          ...restSettings,
+          ...mergedSettings,
           ...sanitizeDirectoryFields(mergedSettings),
           language: mergedSettings.language,
         };
