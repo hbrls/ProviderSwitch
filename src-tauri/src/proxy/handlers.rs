@@ -1434,7 +1434,13 @@ async fn handle_codex_native_compaction_response(
     let compaction_stream = super::providers::codex_compaction::create_native_compaction_sse_stream(
         codex_native_responses_stream(response, ctx),
     );
-    let usage_collector = create_usage_collector(ctx, state, status.as_u16(), &CODEX_PARSER_CONFIG);
+    let usage_collector = create_usage_collector(
+        &response_ctx,
+        state,
+        status.as_u16(),
+        &CODEX_PARSER_CONFIG,
+        &ctx.provider.id,
+    );
     let logged_stream = create_logged_passthrough_stream_with_terminal_hook(
         compaction_stream,
         ctx.tag,
@@ -1611,7 +1617,13 @@ async fn handle_codex_late_arguments_repair(
         super::providers::responses_late_arguments::create_late_arguments_repair_stream(
             codex_native_responses_stream(response, ctx),
         );
-    let usage_collector = create_usage_collector(ctx, state, status.as_u16(), &CODEX_PARSER_CONFIG);
+    let usage_collector = create_usage_collector(
+        &response_ctx,
+        state,
+        status.as_u16(),
+        &CODEX_PARSER_CONFIG,
+        &ctx.provider.id,
+    );
     let logged_stream = create_logged_passthrough_stream_with_terminal_hook(
         repair_stream,
         ctx.tag,
@@ -1683,8 +1695,13 @@ async fn handle_codex_xai_native_responses_rewrite(
                 stream,
                 restore_map,
             );
-        let usage_collector =
-            create_usage_collector(ctx, state, status.as_u16(), &CODEX_PARSER_CONFIG);
+        let usage_collector = create_usage_collector(
+            &response_ctx,
+            state,
+            status.as_u16(),
+            &CODEX_PARSER_CONFIG,
+            &ctx.provider.id,
+        );
         let logged_stream = create_logged_passthrough_stream_with_terminal_hook(
             restore_stream,
             ctx.tag,
