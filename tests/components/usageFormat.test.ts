@@ -22,8 +22,6 @@ import {
   getEstimatedTokensPerSecond,
   getOutputTokensPerSecond,
   getLocaleFromLanguage,
-  joinNames,
-  joinClauses,
   USD_DISPLAY,
 } from "@/components/usage/format";
 
