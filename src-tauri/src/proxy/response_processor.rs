@@ -249,17 +249,21 @@ pub async fn handle_non_streaming(
 ) -> Result<Response, ProxyError> {
     let (response, mut terminal_hook) = response.take_success_terminal_hook();
     // 整包超时：仅在故障转移开启且配置值非零时生效
-    let body_timeout =
-        if ctx.app_config.auto_failover_enabled && ctx.app_config.non_streaming_timeout > 0 {
-            Duration::from_secs(ctx.app_config.non_streaming_timeout as u64)
-        } else {
-            Duration::ZERO
-        };
-    let (mut response_headers, status, body_bytes) =
-        read_decoded_body(response, ctx.tag, body_timeout).await?;
+    let body_timeout = ctx.non_streaming_timeout;
+    // Kilo 保留原始字节与实体头，观测（usage 解析/完成判定）用解压副本
+    let (mut response_headers, status, body_bytes) = if ctx.preserve_body {
+        read_raw_body(response, ctx.tag, body_timeout).await?
+    } else {
+        read_decoded_body(response, ctx.tag, body_timeout).await?
+    };
+    let observation_body = if ctx.preserve_body {
+        decode_body_for_observation(&response_headers, &body_bytes, ctx.tag)
+    } else {
+        body_bytes.clone()
+    };
     if terminal_hook.is_some()
         && status.is_success()
-        && terminal_json_response_succeeded(&body_bytes)
+        && terminal_json_response_succeeded(&observation_body)
     {
         if let Some(hook) = terminal_hook.take() {
             hook().await;
@@ -275,7 +279,7 @@ pub async fn handle_non_streaming(
 
     // 解析并记录使用量。关闭 usage logging 时直接跳过，避免非流式响应整包 JSON parse。
     if usage_logging_enabled(state) {
-        if let Ok(json_value) = serde_json::from_slice::<Value>(&body_bytes) {
+        if let Ok(json_value) = serde_json::from_slice::<Value>(&observation_body) {
             // 解析使用量
             if let Some(usage) = (parser_config.response_parser)(&json_value) {
                 // 归因优先级：usage 解析出的模型 → 响应 model 字段 → 映射后的出站
@@ -2086,6 +2090,31 @@ mod tests {
         assert!(formatted.contains("cf-ray=abc123-SJC"), "{formatted}");
         assert!(!formatted.contains("super-secret"), "{formatted}");
         assert!(!formatted.contains("cookie-secret"), "{formatted}");
+    }
+
+    #[test]
+    fn kilo_response_model_uses_captured_provider_model() {
+        let provider = crate::provider::Provider::with_id(
+            "test".to_string(),
+            "Test".to_string(),
+            serde_json::json!({}),
+            None,
+        );
+        let ctx = ResponseContext::for_kilo(
+            Instant::now(),
+            "session".to_string(),
+            "configured-model".to_string(),
+            &provider,
+        );
+
+        assert_eq!(
+            response_model(
+                &ctx,
+                Some("upstream-response-model".to_string()),
+                Some("upstream-response-model"),
+            ),
+            "configured-model"
+        );
     }
 
     #[tokio::test]

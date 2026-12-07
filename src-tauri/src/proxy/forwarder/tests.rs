@@ -496,6 +496,7 @@ async fn streaming_header_wait_uses_first_byte_timeout_on_hyper_path() {
             true, // streaming
             true, // preserve_exact_header_case → hyper path
             None,
+            None, // provider_proxy_url: use the global proxy
         ),
     )
     .await

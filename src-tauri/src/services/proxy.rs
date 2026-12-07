@@ -219,6 +219,7 @@ impl ProxyService {
                 AppType::Codex,
                 AppType::Gemini,
                 AppType::GrokBuild,
+                AppType::Kilo,
                 AppType::ClaudeDesktop,
                 AppType::Agy,
             ]);
@@ -229,6 +230,7 @@ impl ProxyService {
             grokbuild,
             claude_desktop,
             agy,
+            kilo,
         })
     }
 
@@ -238,6 +240,12 @@ impl ProxyService {
             server
                 .set_active_target(app_type.as_str(), &provider.id, &provider.name)
                 .await;
+        }
+    }
+
+    pub(crate) async fn clear_active_target(&self, app_type: &AppType) {
+        if let Some(server) = self.server.read().await.as_ref() {
+            server.clear_active_target(app_type.as_str()).await;
         }
     }
 
