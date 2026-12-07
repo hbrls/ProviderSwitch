@@ -80,7 +80,7 @@ fn mcp_flag_column(app: &AppType) -> Option<&'static str> {
         AppType::Agy => Some("enabled_agy"),
         AppType::Codebuddy => Some("enabled_codebuddy"),
         AppType::ZCode => Some("enabled_zcode"),
-        AppType::ClaudeDesktop | AppType::OpenClaw => None,
+        AppType::ClaudeDesktop | AppType::OpenClaw | AppType::Kilo => None,
     }
 }
 
