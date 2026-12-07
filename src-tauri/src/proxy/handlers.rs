@@ -1481,7 +1481,13 @@ async fn handle_codex_native_compaction_response(
     let compaction_stream = super::providers::codex_compaction::create_native_compaction_sse_stream(
         codex_native_responses_stream(response, ctx),
     );
-    let usage_collector = create_usage_collector(ctx, state, status.as_u16(), &CODEX_PARSER_CONFIG);
+    let usage_collector = create_usage_collector(
+        &response_ctx,
+        state,
+        status.as_u16(),
+        &CODEX_PARSER_CONFIG,
+        &ctx.provider.id,
+    );
     let logged_stream = create_logged_passthrough_stream_with_terminal_hook(
         compaction_stream,
         ctx.tag,
@@ -1667,7 +1673,13 @@ async fn handle_codex_late_arguments_repair(
         super::providers::responses_late_arguments::create_late_arguments_repair_stream(
             codex_native_responses_stream(response, ctx),
         );
-    let usage_collector = create_usage_collector(ctx, state, status.as_u16(), &CODEX_PARSER_CONFIG);
+    let usage_collector = create_usage_collector(
+        &response_ctx,
+        state,
+        status.as_u16(),
+        &CODEX_PARSER_CONFIG,
+        &ctx.provider.id,
+    );
     let logged_stream = create_logged_passthrough_stream_with_terminal_hook(
         repair_stream,
         ctx.tag,
@@ -1764,8 +1776,13 @@ async fn handle_codex_xai_native_responses_rewrite(
                 xai_sanitize,
                 grokbuild_compat,
             );
-        let usage_collector =
-            create_usage_collector(ctx, state, status.as_u16(), &CODEX_PARSER_CONFIG);
+        let usage_collector = create_usage_collector(
+            &response_ctx,
+            state,
+            status.as_u16(),
+            &CODEX_PARSER_CONFIG,
+            &ctx.provider.id,
+        );
         let logged_stream = create_logged_passthrough_stream_with_terminal_hook(
             restore_stream,
             ctx.tag,
@@ -3010,7 +3027,17 @@ pub async fn handle_agy(
     } else {
         &OPENAI_PARSER_CONFIG
     };
-    process_response(response, &ctx, &state, parser, is_stream, connection_guard).await
+    let response_ctx = ResponseContext::from_request(&ctx);
+    process_response(
+        response,
+        &response_ctx,
+        &state,
+        parser,
+        is_stream,
+        connection_guard,
+        &ctx.provider.id,
+    )
+    .await
 }
 
 /// Antigravity 的聚合模型（`mode::stack`）：请求带 `ccs-<key>--<模型>` 时查出成员，把路径
