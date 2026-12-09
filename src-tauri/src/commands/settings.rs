@@ -71,16 +71,6 @@ fn reproject_qoder_edition(state: &crate::store::AppState) {
     if let Err(err) = crate::mcp::qoder::sync_enabled(state) {
         log::warn!("切换 Qoder 版本后写入 MCP 失败: {err}");
     }
-    if let Err(err) =
-        crate::services::SkillService::sync_to_app(&state.db, &crate::app_config::AppType::Qoder)
-    {
-        log::warn!("切换 Qoder 版本后写入 Skills 失败: {err:#}");
-    }
-    if let Err(err) =
-        crate::services::PromptService::sync_to_live(state, crate::app_config::AppType::Qoder)
-    {
-        log::warn!("切换 Qoder 版本后写入提示词失败: {err}");
-    }
 }
 
 #[tauri::command]
