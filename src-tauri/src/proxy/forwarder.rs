@@ -2697,6 +2697,7 @@ impl RequestForwarder {
                         request_is_streaming,
                         preserve_exact_header_case,
                         auto_deadline,
+                        provider_proxy_url,
                     )
                     .await?;
             }
