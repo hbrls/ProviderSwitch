@@ -32,9 +32,8 @@
     }
   },
   "bundle": {
-    "active": true,
-    "targets": "all",
-    "createUpdaterArtifacts": true,
+    "active": false,
+    "createUpdaterArtifacts": false,
     "publisher": "CC Switch",
     "homepage": "https://ccswitch.io",
     "copyright": "Copyright (c) 2025-2026 Jason Young",
@@ -48,11 +47,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "windows": {
-      "wix": {
-        "template": "wix/per-user-main.wxs"
-      }
-    },
     "macOS": {
       "minimumSystemVersion": "12.0"
     }
