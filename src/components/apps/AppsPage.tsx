@@ -313,8 +313,9 @@ export function AppsPage() {
   };
   // 两组共用一份顺序（拖动后写进设置，侧栏也按它排），每组只是按装没装过滤
   const appOrder = orderAppIds(settings?.appOrder);
-  const orderedRows = appOrder.map(
-    (app): Row =>
+  const orderedRows = appOrder
+    .filter((app) => app !== "kilo")
+    .map((app): Row =>
       app === "qoder" ? { kind: "tool", tool: qoderTool } : ROW_BY_APP[app],
   );
   const rowStates = orderedRows.map((row) => ({
@@ -776,6 +777,12 @@ export function AppsPage() {
               )}
             </section>
           ))}
+
+          <AppRow
+            app="kilo"
+            name={APP_DISPLAY_NAME.kilo}
+            visibility={visibilitySwitch("kilo")}
+          />
         </div>
       </div>
 

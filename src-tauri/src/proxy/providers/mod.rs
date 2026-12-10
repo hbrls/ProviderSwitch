@@ -134,6 +134,7 @@ pub fn get_adapter(app_type: &AppType) -> Option<Box<dyn ProviderAdapter>> {
         AppType::Gemini => Box::new(GeminiAdapter::new()),
         AppType::Agy => Box::new(agy::AgyAdapter::new()),
         AppType::GrokBuild => Box::new(CodexAdapter::new()),
+        AppType::Kilo => return None,
         AppType::OpenCode | AppType::OpenClaw | AppType::Hermes => Box::new(CodexAdapter::new()),
         AppType::Pi
         | AppType::Mcode

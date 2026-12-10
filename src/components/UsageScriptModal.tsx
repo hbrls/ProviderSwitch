@@ -364,7 +364,8 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
           appId === "opencode" ||
           appId === "dsh" ||
           appId === "mcode" ||
-          appId === "zcode"
+          appId === "zcode" ||
+          appId === "kilo"
         ) {
           // OpenCode / DeepSeek Harness / MiniMax Code / ZCode: 凭据嵌在 options.{baseURL, apiKey}。
           const options = (config as any).options || {};
