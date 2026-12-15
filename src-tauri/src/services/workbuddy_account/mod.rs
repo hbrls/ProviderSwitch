@@ -1421,11 +1421,6 @@ fn live_account(paths: &WorkBuddyEditionPaths) -> Option<Value> {
         .and_then(|mut doc| doc.get_mut("account").map(Value::take))
 }
 
-/// 拼进目录名的明文字段：不能带路径分隔符或 `..`（`.info` 是外部文件）。
-fn is_path_segment(value: &str) -> bool {
-    !value.contains(['/', '\\']) && !value.contains("..")
-}
-
 #[cfg(test)]
 fn is_observation_name(name: &str) -> bool {
     WorkBuddyEdition::Cn.is_observation_name(name)
