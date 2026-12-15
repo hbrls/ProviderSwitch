@@ -30,6 +30,7 @@ mod plugin_manager;
 mod profile;
 mod provider;
 mod proxy;
+mod provider_quality_check;
 mod qoder;
 mod qoder_auth;
 mod session_manager;
