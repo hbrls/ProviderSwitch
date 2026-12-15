@@ -1,7 +1,6 @@
 import { Suspense, type ComponentType } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  act,
   render,
   screen,
   waitFor,
@@ -16,7 +15,6 @@ import {
   setCurrentProviderId,
   setLiveProviderIds,
   setProviders,
-  setSettings,
 } from "../msw/state";
 import { emitTauriEvent } from "../msw/tauriMocks";
 import { server } from "../msw/server";
