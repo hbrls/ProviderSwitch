@@ -134,6 +134,8 @@ function resolveAppInstalledStatus(
   if (app === "claude-desktop") return ctx.desktopInstalled;
   if (app === "workbuddy") return ctx.workbuddyInstalled;
   if (app === "zcode") return ctx.zcodeInstalled;
+  // Kilo 没有命令行可探，归入未安装组，否则分组永远等不到它的安装状态。
+  if (app === "kilo") return false;
 
   const tool: ToolName | undefined =
     app === "qoder" ? ctx.qoderTool : CLI_TOOL_BY_APP[app];

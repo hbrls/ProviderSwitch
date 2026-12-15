@@ -630,6 +630,7 @@ export function ProviderList({
           onImport={
             appHas(appId, "piFamily") ||
             appId === "mcode" ||
+            appId === "kilo" ||
             appId === "kimi" ||
             appId === "qoder" ||
             appId === "dsh" ||

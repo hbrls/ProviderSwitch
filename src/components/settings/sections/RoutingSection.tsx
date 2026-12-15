@@ -133,6 +133,7 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
     gemini: useProvidersQuery("gemini").data,
     grokbuild: useProvidersQuery("grokbuild").data,
     "claude-desktop": useProvidersQuery("claude-desktop").data,
+    kilo: useProvidersQuery("kilo").data,
     agy: useProvidersQuery("agy").data,
   };
 
