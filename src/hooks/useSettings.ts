@@ -12,7 +12,6 @@ import {
 import { CLAUDE_DESKTOP_STATUS_QUERY_KEY } from "@/lib/query/queries";
 import { pluginKeys } from "@/hooks/usePlugins";
 import { qoderKeys } from "@/lib/api/qoder";
-import { promptKeys } from "@/lib/query/prompts";
 import type { Settings } from "@/types";
 import {
   ALL_DIRECTORY_FIELDS,
@@ -222,7 +221,6 @@ export function useSettings(options?: UseSettingsOptions): UseSettingsResult {
         queryClient.invalidateQueries({
           queryKey: ["workbuddy-account-quota"],
         }),
-        queryClient.invalidateQueries({ queryKey: promptKeys.all }),
         queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
       ]);
     },
@@ -538,7 +536,6 @@ export function useSettings(options?: UseSettingsOptions): UseSettingsResult {
           invalidate(["managed-auth-status", "workbuddy_account"]);
           invalidate(["workbuddy-account-live"]);
           invalidate(["workbuddy-account-quota"]);
-          invalidate(promptKeys.all);
           invalidateSkillsAndSessions = true;
         }
         if (dirChanged("codebuddyConfigDir")) {
