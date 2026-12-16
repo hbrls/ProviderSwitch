@@ -42,6 +42,7 @@ use super::{
         is_sse_response, process_response, read_decoded_body,
         strip_entity_headers_for_rebuilt_body, strip_hop_by_hop_response_headers,
         terminal_value_response_succeeded, usage_logging_enabled, SseUsageCollector,
+        ResponseContext,
     },
     server::ProxyState,
     sse::{strip_sse_field, SseBlocks},

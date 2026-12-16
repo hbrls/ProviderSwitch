@@ -11,13 +11,13 @@ use axum::{
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{
     app_config::AppType,
     provider::Provider,
     proxy::{
-        content_encoding::{decompress_body, get_content_encoding, is_supported_content_encoding},
+        content_encoding::{decompress_body_with_limit, get_content_encoding, is_supported_content_encoding},
         handler_config::KILO_PARSER_CONFIG,
         hyper_client::{send_request, MAX_RESPONSE_BODY_BYTES},
         response_processor::{process_response, usage_logging_enabled, ResponseContext},
@@ -358,7 +358,7 @@ pub async fn handle_chat_completions(
 
     let (parts, body) = request.into_parts();
     let mut headers = parts.headers;
-    let extensions = parts.extensions;
+    let mut extensions = parts.extensions;
     let mut body_bytes = body
         .collect()
         .await
@@ -537,15 +537,34 @@ pub async fn handle_chat_completions(
         HeaderValue::from_str(&request_body.len().to_string()).unwrap(),
     );
 
+    outbound_headers.insert(
+        HeaderName::from_static("x-provider-switch"),
+        HeaderValue::from_static("Kilo"),
+    );
+    // Keep the existing raw sender available even without captured header cases.
+    let mut original_cases = extensions
+        .get::<crate::proxy::hyper_client::OriginalHeaderCases>()
+        .cloned()
+        .unwrap_or_default();
+    original_cases
+        .cases
+        .retain(|(name, _)| !name.eq_ignore_ascii_case("x-provider-switch"));
+    original_cases.cases.push((
+        "x-provider-switch".to_string(),
+        b"X-Provider-Switch".to_vec(),
+    ));
+    extensions.insert(original_cases);
+    let proxy = extract_proxy(&provider);
+
     let response = send_request(
         uri,
         "Kilo upstream /chat/completions",
         Method::POST,
         outbound_headers,
-        extensions.clone(),
+        extensions,
         request_body,
         timeout_for(&config),
-        crate::proxy::http_client::get_current_proxy_url().as_deref(),
+        proxy.as_deref(),
     )
     .await;
     let error = match response {
@@ -559,8 +578,12 @@ pub async fn handle_chat_completions(
                 status.current_provider = Some(provider.name.clone());
                 status.current_provider_id = Some(provider.id.clone());
             }
-            let response_ctx =
-                ResponseContext::for_kilo(started, session_id.clone(), outbound_model.clone());
+            let response_ctx = ResponseContext::for_kilo(
+                started,
+                session_id.clone(),
+                outbound_model.clone(),
+                &provider,
+            );
             match process_response(
                 response,
                 &response_ctx,
@@ -683,7 +706,8 @@ fn decode_request_body(headers: &mut HeaderMap, body: Bytes) -> Result<Bytes, Re
             format!("Unsupported request content-encoding: {encoding}"),
         ));
     }
-    let decompressed = decompress_body(&encoding, &body).map_err(|e| {
+    let decompressed =
+        decompress_body_with_limit(&encoding, &body, MAX_REQUEST_BODY_BYTES).map_err(|e| {
         kilo_error(
             StatusCode::BAD_REQUEST,
             "invalid_request",
@@ -771,6 +795,8 @@ fn spawn_kilo_error_log(
     let db = state.db.clone();
     let provider_id = provider_id.to_string();
     let model = model.to_string();
+    // Kilo 的模型由服务端配置决定，请求模型与出站模型保持一致。
+    let request_model = model.clone();
     let app_type = APP_TYPE.to_string();
     tokio::spawn(async move {
         let logger = UsageLogger::new(&db);
@@ -779,6 +805,7 @@ fn spawn_kilo_error_log(
             provider_id,
             app_type,
             model,
+            request_model,
             status_code,
             error_message,
             latency_ms,
@@ -807,6 +834,24 @@ mod tests {
     use super::{apply_provider_request_overrides, parse_provider, validate_provider_settings};
     use crate::provider::Provider;
     use serde_json::json;
+
+    #[test]
+    fn test_extract_kilo_proxy_variants() {
+        for (config, expected) in [
+            (serde_json::json!({}), None),
+            (serde_json::json!({ "options": {} }), None),
+            (serde_json::json!({ "options": { "proxy": "" } }), None),
+            (serde_json::json!({ "options": { "proxy": "   " } }), None),
+            (serde_json::json!({ "options": { "proxy": 123 } }), None),
+            (
+                serde_json::json!({ "options": { "proxy": " http://127.0.0.1:7890 " } }),
+                Some("http://127.0.0.1:7890".to_string()),
+            ),
+        ] {
+            let p = Provider::with_id("test".into(), "Test".into(), config, None);
+            assert_eq!(super::extract_proxy(&p), expected);
+        }
+    }
 
     fn valid_settings() -> serde_json::Value {
         json!({

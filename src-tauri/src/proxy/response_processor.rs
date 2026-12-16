@@ -13,6 +13,7 @@ use super::{
     usage::parser::TokenUsage,
     ProxyError,
 };
+use crate::provider::Provider;
 use crate::database::PRICING_SOURCE_REQUEST;
 use axum::http::{header::HeaderMap, HeaderName};
 use axum::response::{IntoResponse, Response};
@@ -206,6 +207,10 @@ pub struct ResponseContext {
     pub non_streaming_timeout: Duration,
     /// Kilo 必须保持上游非流式响应的原始字节和实体头。
     pub preserve_body: bool,
+    /// 请求开始时的供应商计价倍率（供应商可能随故障转移变化，这里固定快照）。
+    pub multiplier: rust_decimal::Decimal,
+    /// 客户端是否显式请求了 fast 档（Codex）。定价分档用，Kilo 恒为 false。
+    pub requested_fast: bool,
 }
 
 impl ResponseContext {
@@ -228,10 +233,17 @@ impl ResponseContext {
             streaming_timeout: ctx.streaming_timeout_config(),
             non_streaming_timeout,
             preserve_body: false,
+            multiplier: crate::provider::billing_multiplier(&ctx.provider),
+            requested_fast: ctx.requested_fast,
         }
     }
 
-    pub fn for_kilo(start_time: Instant, session_id: String, outbound_model: String) -> Self {
+    pub fn for_kilo(
+        start_time: Instant,
+        session_id: String,
+        outbound_model: String,
+        provider: &Provider,
+    ) -> Self {
         Self {
             start_time,
             tag: "Kilo",
@@ -246,6 +258,8 @@ impl ResponseContext {
             },
             non_streaming_timeout: Duration::ZERO,
             preserve_body: true,
+            multiplier: crate::provider::billing_multiplier(provider),
+            requested_fast: false,
         }
     }
 
@@ -922,8 +936,8 @@ pub(crate) fn create_usage_collector(
     }
 
     let state = state.clone();
-    let provider_id = ctx.provider.id.clone();
-    let multiplier = crate::provider::billing_multiplier(&ctx.provider);
+    let provider_id = provider_id.to_string();
+    let multiplier = ctx.multiplier;
     let request_model = ctx.request_model.clone();
     // 流式事件缺失模型名时的归因兜底：映射后的出站模型（路由接管真值）优先，
     // 其次才是客户端请求别名
@@ -1029,7 +1043,7 @@ pub(crate) fn create_usage_collector(
 #[allow(clippy::too_many_arguments)]
 fn spawn_log_usage(
     state: &ProxyState,
-    ctx: &RequestContext,
+    ctx: &ResponseContext,
     provider_id: &str,
     fast: bool,
     usage: TokenUsage,
@@ -1046,8 +1060,8 @@ fn spawn_log_usage(
     }
 
     let state = state.clone();
-    let provider_id = ctx.provider.id.clone();
-    let multiplier = crate::provider::billing_multiplier(&ctx.provider);
+    let provider_id = provider_id.to_string();
+    let multiplier = ctx.multiplier;
     let app_type_str = ctx.app_type_str.to_string();
     let model = model.to_string();
     let request_model = request_model.to_string();
@@ -3153,8 +3167,15 @@ mod tests {
                     headers,
                     Bytes::from(format!("data: {event}\n\ndata: [DONE]\n\n")),
                 );
-                let result =
-                    handle_streaming(upstream, &ctx, &state, &CODEX_PARSER_CONFIG, None).await;
+                let result = handle_streaming(
+                    upstream,
+                    &ResponseContext::from_request(&ctx),
+                    &state,
+                    &CODEX_PARSER_CONFIG,
+                    None,
+                    "p1",
+                )
+                .await;
                 result.into_body().collect().await.unwrap();
             } else {
                 headers.insert("content-type", "application/json".parse().unwrap());
@@ -3163,9 +3184,16 @@ mod tests {
                     headers,
                     Bytes::from(response.to_string()),
                 );
-                handle_non_streaming(upstream, &ctx, &state, &CODEX_PARSER_CONFIG, None)
-                    .await
-                    .unwrap();
+                handle_non_streaming(
+                    upstream,
+                    &ResponseContext::from_request(&ctx),
+                    &state,
+                    &CODEX_PARSER_CONFIG,
+                    None,
+                    "p1",
+                )
+                .await
+                .unwrap();
             }
             let (multiplier, cost): (f64,f64) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 loop {

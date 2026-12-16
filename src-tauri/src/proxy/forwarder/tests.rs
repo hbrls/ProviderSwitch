@@ -6345,6 +6345,7 @@ mod system_proxy_quit {
                 streaming,
                 false, // preserve_exact_header_case → pooled reqwest path
                 None,
+                None, // provider_proxy_url: use the global proxy
             )
             .await
     }
