@@ -355,7 +355,7 @@ describe("AppsPage layout, grouping and diagnostics", () => {
       within(
         screen.getByRole("region", { name: "appsPage.sectionInstalled" }),
       ).getAllByRole("button", { name: "appsPage.dragHandle" }),
-    ).toHaveLength(APP_IDS.length - 2);
+    ).toHaveLength(APP_IDS.length - 3);
     expect(
       within(
         screen.getByRole("region", { name: "appsPage.sectionNotInstalled" }),
@@ -414,7 +414,9 @@ describe("AppsPage layout, grouping and diagnostics", () => {
     outdated.add("codebuddy");
     const view = await renderApps();
     const names = Array.from(
-      view.container.querySelectorAll("[data-tool-row]"),
+      view.container.querySelectorAll(
+        "[data-tool-row]:not([data-tool-row='kilo'])",
+      ),
       (row) => row.textContent ?? "",
     );
     const codebuddy = names.findIndex((name) => name.includes("CodeBuddy"));
@@ -831,6 +833,7 @@ describe("AppsPage visibility column", () => {
           "workbuddy",
           "zcode",
           "qoder",
+          "kilo",
         ].map((app) => [app, false]),
       ),
     };

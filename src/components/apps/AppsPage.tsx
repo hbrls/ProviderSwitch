@@ -313,8 +313,16 @@ export function AppsPage() {
   });
 
   // 与侧栏、应用配置共用探测结果及冷启动缓存，避免查询尚未完成时顺序不同。
-  const { orderedApps, installedApps, notInstalledApps, hasInstalledGrouping } =
-    useAppDisplayOrder(settings, i18n.language, { workbuddyStatusEnabled });
+  const {
+    orderedApps: allOrdered,
+    installedApps: allInstalled,
+    notInstalledApps: allNotInstalled,
+    hasInstalledGrouping,
+  } = useAppDisplayOrder(settings, i18n.language, { workbuddyStatusEnabled });
+  // Kilo 没有命令行可探，不参与分组和拖动排序，固定在列表底部单独成行。
+  const orderedApps = allOrdered.filter((app) => app !== "kilo");
+  const installedApps = allInstalled.filter((app) => app !== "kilo");
+  const notInstalledApps = allNotInstalled.filter((app) => app !== "kilo");
   // 拖动仍更新完整的基准顺序，分组只影响展示。
   const appOrder = orderAppIds(settings?.appOrder);
   const toRow = (app: AppId): Row =>
@@ -784,6 +792,12 @@ export function AppsPage() {
               )}
             </section>
           ))}
+
+          <AppRow
+            app="kilo"
+            name={APP_DISPLAY_NAME.kilo}
+            visibility={visibilitySwitch("kilo")}
+          />
         </div>
       </div>
 
