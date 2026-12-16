@@ -63,54 +63,6 @@ export const geminiProviderPresets: GeminiProviderPreset[] = [
   },
   // ===== 赞助商预设：文件顺序与 README 赞助商表对齐（仅维护约定；应用内一律按显示名排序，不置顶）=====
   {
-    name: "PackyCode",
-    websiteUrl: "https://www.packyapi.net",
-    apiKeyUrl: "https://www.packyapi.net/register?aff=cc-switch",
-    settingsConfig: {
-      env: {
-        GOOGLE_GEMINI_BASE_URL: "https://www.packyapi.net",
-        GEMINI_MODEL: "gemini-3.8-flash",
-      },
-    },
-    baseURL: "https://www.packyapi.net",
-    model: "gemini-3.8-flash",
-    // gemini 分组有这三个；Argon 只在 gemini-slb 分组（2026-12-07 定价接口）
-    agyModels: ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
-    description: "PackyCode",
-    category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "packycode",
-    endpointCandidates: [
-      "https://www.packyapi.net",
-      "https://www.packyapi.ai",
-      "https://cf.api.fan",
-      "https://slb-v1.api.fan",
-      "https://www.packyapi.com",
-    ],
-    icon: "packycode",
-  },
-  {
-    name: "APINebula",
-    websiteUrl: "https://apinebula.cc",
-    apiKeyUrl: "https://apinebula.cc/VjM74M",
-    settingsConfig: {
-      env: {
-        GOOGLE_GEMINI_BASE_URL: "https://apinebula.cc",
-        GEMINI_API_KEY: "",
-        GEMINI_MODEL: "gemini-3.8-flash",
-      },
-    },
-    baseURL: "https://apinebula.cc",
-    model: "gemini-3.8-flash",
-    agyModels: ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
-    description: "APINebula",
-    category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "apinebula",
-    endpointCandidates: ["https://apinebula.cc", "https://apinebula.ai"],
-    icon: "apinebula",
-  },
-  {
     name: "AICodeMirror",
     websiteUrl: "https://www.aicodemirror.net",
     apiKeyUrl: "https://www.aicodemirror.net/register?invitecode=9915W3",
@@ -576,38 +528,6 @@ export const geminiProviderPresets: GeminiProviderPreset[] = [
       "https://slb.apikey.fun",
     ],
     icon: "apikeyfun",
-  },
-  {
-    name: "9527CODE",
-    websiteUrl: "https://9527code.fun/register?channel=ccs",
-    apiKeyUrl: "https://9527code.fun/register?channel=ccs",
-    settingsConfig: {
-      env: {
-        GOOGLE_GEMINI_BASE_URL: "https://9527code.fun",
-        GEMINI_API_KEY: "",
-        GEMINI_MODEL: "gemini-3.8-flash",
-      },
-    },
-    baseURL: "https://9527code.fun",
-    model: "gemini-3.8-flash",
-    agyModels: [
-      "gemini-4-hydrogen",
-      "gemini-4-neon",
-      "gemini-4-carbon",
-      "gemini-4-argon",
-    ],
-    description: "9527CODE",
-    category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "9527code",
-    endpointCandidates: [
-      "https://9527code.fun",
-      "https://9527code.fit",
-      "https://9527.codes",
-      "https://api.9527.codes",
-      "https://cdn.9527.codes",
-    ],
-    icon: "9527code",
   },
   {
     name: "TeamoRouter",
