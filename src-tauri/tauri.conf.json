@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CC Switch",
+  "productName": "ProviderSwitch",
   "version": "4.0.54",
   "identifier": "com.ccswitch.desktop",
   "build": {
