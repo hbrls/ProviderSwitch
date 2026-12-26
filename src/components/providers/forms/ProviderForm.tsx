@@ -166,6 +166,7 @@ import { McodeProviderForm } from "./McodeProviderForm";
 import { WorkBuddyProviderForm } from "./WorkBuddyProviderForm";
 import { CodebuddyProviderForm } from "./CodebuddyProviderForm";
 import { PiProviderForm } from "./PiProviderForm";
+import { KiloProviderForm } from "./KiloProviderForm";
 import {
   OMO_OTHER_FIELDS_ID,
   OmoFormFields,
@@ -455,6 +456,9 @@ export function ProviderForm(props: ProviderFormProps) {
   }
   if (props.appId === "grokbuild") {
     return <GrokBuildProviderForm {...props} />;
+  }
+  if (props.appId === "kilo") {
+    return <KiloProviderForm {...props} />;
   }
 
   return <ProviderFormFull {...props} />;
