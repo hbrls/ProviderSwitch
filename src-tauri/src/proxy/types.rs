@@ -80,6 +80,7 @@ pub struct ProxyTakeoverStatus {
     pub codex: bool,
     pub gemini: bool,
     pub grokbuild: bool,
+    pub kilo: bool,
     #[serde(rename = "claude-desktop", default)]
     pub claude_desktop: bool,
     #[serde(default)]

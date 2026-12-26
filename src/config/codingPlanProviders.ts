@@ -179,6 +179,7 @@ export function extractBaseUrlForUsageDetection(
     case "mcode":
     case "dsh":
     case "zcode":
+    case "kilo":
       raw = settingsConfig.options?.baseURL;
       break;
     case "pi":
