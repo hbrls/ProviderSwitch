@@ -201,8 +201,10 @@ export function UsageSettingsSheet({
   const { t, i18n } = useTranslation();
   const lang = getResolvedLang(i18n);
   const coveredApps = joinNames(
-    KNOWN_APP_TYPES.map((app) => APP_DISPLAY_NAME[app]),
-    lang,
+    KNOWN_APP_TYPES.filter((app) => app !== "kilo").map(
+      (app) => APP_DISPLAY_NAME[app],
+    ),
+    getResolvedLang(i18n),
   );
   const unsupportedApps = joinNames(
     [APP_DISPLAY_NAME.hermes, APP_DISPLAY_NAME.openclaw],

@@ -13,6 +13,7 @@ use super::{
     usage::parser::TokenUsage,
     ProxyError,
 };
+use crate::provider::Provider;
 use crate::database::PRICING_SOURCE_REQUEST;
 use axum::http::{header::HeaderMap, HeaderName};
 use axum::response::{IntoResponse, Response};
@@ -25,7 +26,7 @@ use std::{
         atomic::{AtomicBool, AtomicU8, Ordering},
         Arc, OnceLock,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::Mutex;
 
@@ -138,6 +139,151 @@ pub(crate) async fn read_decoded_body(
     Ok((headers, status, body_bytes))
 }
 
+/// 读取原始响应体，不改变实体头或响应字节。
+pub(crate) async fn read_raw_body(
+    response: ProxyResponse,
+    tag: &str,
+    body_timeout: Duration,
+) -> Result<(HeaderMap, http::StatusCode, Bytes), ProxyError> {
+    let headers = response.headers().clone();
+    let status = response.status();
+    let bytes_future = response.bytes_with_limit(MAX_RESPONSE_BODY_BYTES);
+    let body = if body_timeout.is_zero() {
+        bytes_future.await?
+    } else {
+        tokio::time::timeout(body_timeout, bytes_future)
+            .await
+            .map_err(|_| {
+                ProxyError::Timeout(format!(
+                    "响应体读取超时: {}s（上游发完响应头后 body 未到达）",
+                    body_timeout.as_secs()
+                ))
+            })??
+    };
+
+    log::debug!(
+        "[{tag}] 已接收上游原始响应体: status={}, bytes={}, headers={}",
+        status.as_u16(),
+        body.len(),
+        format_headers(&headers)
+    );
+
+    Ok((headers, status, body))
+}
+
+/// 为 usage 解析解压副本；解析失败不能改变原始透传响应。
+fn decode_body_for_observation(headers: &HeaderMap, raw_body: &Bytes, tag: &str) -> Bytes {
+    let Some(encoding) = get_content_encoding(headers) else {
+        return raw_body.clone();
+    };
+
+    match decompress_body_with_limit(&encoding, raw_body, MAX_RESPONSE_BODY_BYTES) {
+        Ok(Some(decoded)) => Bytes::from(decoded),
+        Ok(None) => raw_body.clone(),
+        Err(error) => {
+            log::debug!("[{tag}] usage 解析副本解压失败 ({encoding}): {error}");
+            raw_body.clone()
+        }
+    }
+}
+
+/// 响应阶段上下文。
+///
+/// 该类型只包含响应处理和观测所需的信息，不包含 Provider 选择、故障转移
+/// 或请求改写状态。Provider 的业务归因通过 `process_response` 的最后一个
+/// `provider_id` 参数传入。
+#[derive(Clone)]
+pub struct ResponseContext {
+    pub start_time: Instant,
+    pub tag: &'static str,
+    pub app_type_str: &'static str,
+    pub request_model: Option<String>,
+    pub outbound_model: Option<String>,
+    pub session_id: Option<String>,
+    /// 用量记录用的请求 ID；Antigravity 由 `labels` 拼出 `agy:<会话>:<步骤>`，
+    /// 要和会话日志导入用同一个 ID，两边才不会各记一份。
+    pub usage_request_id: Option<String>,
+    pub streaming_timeout: StreamingTimeoutConfig,
+    pub non_streaming_timeout: Duration,
+    /// Kilo 必须保持上游非流式响应的原始字节和实体头。
+    pub preserve_body: bool,
+    /// 请求开始时的供应商计价规则（供应商可能随故障转移变化，这里固定快照）。
+    pub rates: crate::provider::BillingRates,
+    /// 客户端显式请求的思考强度；缺省时不推断。
+    pub reasoning_effort: Option<String>,
+    /// 客户端请求的速度档位（Codex）。定价分档用，Kilo 恒为 Standard。
+    pub(crate) requested_speed: super::usage::codex_pricing::SpeedTier,
+}
+
+impl ResponseContext {
+    pub fn from_request(ctx: &RequestContext) -> Self {
+        let non_streaming_timeout =
+            if ctx.app_config.auto_failover_enabled && ctx.app_config.non_streaming_timeout > 0 {
+                Duration::from_secs(ctx.app_config.non_streaming_timeout as u64)
+            } else {
+                Duration::ZERO
+            };
+
+        Self {
+            start_time: ctx.start_time,
+            tag: ctx.tag,
+            app_type_str: ctx.app_type_str,
+            request_model: Some(ctx.request_model.clone()),
+            outbound_model: ctx.outbound_model.clone(),
+            session_id: Some(ctx.session_id.clone()),
+            usage_request_id: ctx.usage_request_id.clone(),
+            streaming_timeout: ctx.streaming_timeout_config(),
+            non_streaming_timeout,
+            preserve_body: false,
+            rates: crate::provider::billing_rates(&ctx.provider),
+            reasoning_effort: ctx.reasoning_effort.clone(),
+            requested_speed: ctx.requested_speed,
+        }
+    }
+
+    pub fn for_kilo(
+        start_time: Instant,
+        session_id: String,
+        outbound_model: String,
+        provider: &Provider,
+    ) -> Self {
+        Self {
+            start_time,
+            tag: "Kilo",
+            app_type_str: "kilo",
+            request_model: None,
+            outbound_model: Some(outbound_model),
+            session_id: Some(session_id),
+            usage_request_id: None,
+            streaming_timeout: StreamingTimeoutConfig {
+                first_byte_timeout: 0,
+                idle_timeout: 0,
+            },
+            non_streaming_timeout: Duration::ZERO,
+            preserve_body: true,
+            rates: crate::provider::billing_rates(provider),
+            reasoning_effort: None,
+            requested_speed: super::usage::codex_pricing::SpeedTier::Standard,
+        }
+    }
+
+    /// Claude `/v1/messages` 透传时应当回写到响应里的客户端模型名。
+    ///
+    /// 这个上下文只带 `app_type_str`，要用 `AppType` 就按应用 ID 反解（`AppSpec::id`
+    /// 全都能被 `AppType::from_str` 认回来）；解析不了或本轮没有请求模型（Kilo）
+    /// 时返回 `None`，不做回写。
+    pub fn force_response_model(&self) -> Option<&str> {
+        let app_type = self
+            .app_type_str
+            .parse::<crate::app_config::AppType>()
+            .ok()?;
+        super::model_mapper::force_response_model_for_request(
+            &app_type,
+            self.request_model.as_deref()?,
+        )
+    }
+}
+
 // ============================================================================
 // 公共接口
 // ============================================================================
@@ -161,10 +307,11 @@ pub fn is_sse_response(response: &ProxyResponse, request_is_stream: bool) -> boo
 /// 处理流式响应
 pub async fn handle_streaming(
     response: ProxyResponse,
-    ctx: &RequestContext,
+    ctx: &ResponseContext,
     state: &ProxyState,
     parser_config: &UsageParserConfig,
     connection_guard: Option<ActiveConnectionGuard>,
+    provider_id: &str,
 ) -> Response {
     let (response, terminal_hook) = response.take_success_terminal_hook();
     let status = response.status();
@@ -192,8 +339,7 @@ pub async fn handle_streaming(
     // 压缩流的字节不是明文 SSE，按 UTF-8 事件边界重写会产出带 content-encoding 的
     // 损坏文本；此时退回原样透传，而不是重写。
     let force_response_model = if status.is_success() && stream_content_encoding.is_none() {
-        super::model_mapper::force_response_model_for_request(&ctx.app_type, &ctx.request_model)
-            .map(str::to_string)
+        ctx.force_response_model().map(str::to_string)
     } else {
         None
     };
@@ -212,10 +358,11 @@ pub async fn handle_streaming(
     let stream = response.bytes_stream();
 
     // 创建使用量收集器；关闭 usage logging 时不要在流式热路径上解析每个 SSE event。
-    let usage_collector = create_usage_collector(ctx, state, status.as_u16(), parser_config);
+    let usage_collector =
+        create_usage_collector(ctx, state, status.as_u16(), parser_config, provider_id);
 
     // 获取流式超时配置
-    let timeout_config = ctx.streaming_timeout_config();
+    let timeout_config = ctx.streaming_timeout;
 
     // 创建带日志、超时与可选 model 回写的透传流
     let logged_stream = create_logged_passthrough_stream_with_model_rewrite(
@@ -241,11 +388,12 @@ pub async fn handle_streaming(
 /// 处理非流式响应
 pub async fn handle_non_streaming(
     response: ProxyResponse,
-    ctx: &RequestContext,
+    ctx: &ResponseContext,
     state: &ProxyState,
     parser_config: &UsageParserConfig,
     // guard 在函数 scope 内持有，整包响应读取完成后随函数返回一并 drop
     _connection_guard: Option<ActiveConnectionGuard>,
+    provider_id: &str,
 ) -> Result<Response, ProxyError> {
     let (response, mut terminal_hook) = response.take_success_terminal_hook();
     // 整包超时：仅在故障转移开启且配置值非零时生效
@@ -280,46 +428,37 @@ pub async fn handle_non_streaming(
             if let Some(usage) = (parser_config.response_parser)(&json_value) {
                 // 归因优先级：usage 解析出的模型 → 响应 model 字段 → 映射后的出站
                 // 模型（路由接管真值）→ 客户端请求模型。空字符串视为缺失。
-                let model = usage
-                    .model
-                    .clone()
-                    .filter(|m| !m.is_empty())
-                    .or_else(|| {
-                        json_value
-                            .get("model")
-                            .and_then(|m| m.as_str())
-                            .filter(|m| !m.is_empty())
-                            .map(str::to_string)
-                    })
-                    .or_else(|| ctx.outbound_model.clone())
-                    .unwrap_or_else(|| ctx.request_model.clone());
+                let model = response_model(
+                    ctx,
+                    usage.model.clone(),
+                    json_value.get("model").and_then(|m| m.as_str()),
+                );
+                let request_model = ctx.request_model.as_deref().unwrap_or(model.as_str());
 
                 spawn_log_usage(
                     state,
                     ctx,
+                    provider_id,
                     super::usage::codex_pricing::response_speed(&json_value)
                         .unwrap_or(ctx.requested_speed),
                     usage,
                     &model,
-                    &ctx.request_model,
+                    request_model,
                     status.as_u16(),
                     false,
                 );
             } else {
-                let model = json_value
-                    .get("model")
-                    .and_then(|m| m.as_str())
-                    .filter(|m| !m.is_empty())
-                    .map(str::to_string)
-                    .or_else(|| ctx.outbound_model.clone())
-                    .unwrap_or_else(|| ctx.request_model.clone());
+                let model =
+                    response_model(ctx, None, json_value.get("model").and_then(|m| m.as_str()));
+                let request_model = ctx.request_model.as_deref().unwrap_or(model.as_str());
                 spawn_log_usage(
                     state,
                     ctx,
+                    provider_id,
                     super::usage::codex_pricing::SpeedTier::Standard,
                     TokenUsage::default(),
                     &model,
-                    &ctx.request_model,
+                    request_model,
                     status.as_u16(),
                     false,
                 );
@@ -334,13 +473,16 @@ pub async fn handle_non_streaming(
                 ctx.tag,
                 body_bytes.len()
             );
+            let model = response_model(ctx, None, None);
+            let request_model = ctx.request_model.as_deref().unwrap_or(model.as_str());
             spawn_log_usage(
                 state,
                 ctx,
+                provider_id,
                 super::usage::codex_pricing::SpeedTier::Standard,
                 TokenUsage::default(),
-                ctx.outbound_model.as_deref().unwrap_or(&ctx.request_model),
-                &ctx.request_model,
+                &model,
+                request_model,
                 status.as_u16(),
                 false,
             );
@@ -353,9 +495,7 @@ pub async fn handle_non_streaming(
     // 避免 Claude Code 因 message.model 与本轮请求 model 不一致而剥离带 signature 的 thinking。
     let mut body_bytes = body_bytes;
     if status.is_success() && get_content_encoding(&response_headers).is_none() {
-        if let Some(client_model) =
-            super::model_mapper::force_response_model_for_request(&ctx.app_type, &ctx.request_model)
-        {
+        if let Some(client_model) = ctx.force_response_model() {
             if let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) {
                 if super::model_mapper::rewrite_anthropic_response_model(
                     &mut json_value,
@@ -401,16 +541,33 @@ pub async fn handle_non_streaming(
 /// 根据响应类型自动选择流式或非流式处理
 pub async fn process_response(
     response: ProxyResponse,
-    ctx: &RequestContext,
+    ctx: &ResponseContext,
     state: &ProxyState,
     parser_config: &UsageParserConfig,
     request_is_stream: bool,
     connection_guard: Option<ActiveConnectionGuard>,
+    provider_id: &str,
 ) -> Result<Response, ProxyError> {
     if is_sse_response(&response, request_is_stream) {
-        Ok(handle_streaming(response, ctx, state, parser_config, connection_guard).await)
+        Ok(handle_streaming(
+            response,
+            ctx,
+            state,
+            parser_config,
+            connection_guard,
+            provider_id,
+        )
+        .await)
     } else {
-        handle_non_streaming(response, ctx, state, parser_config, connection_guard).await
+        handle_non_streaming(
+            response,
+            ctx,
+            state,
+            parser_config,
+            connection_guard,
+            provider_id,
+        )
+        .await
     }
 }
 
@@ -806,12 +963,37 @@ impl Drop for SseUsageFinishGuard {
 // 内部辅助函数
 // ============================================================================
 
+fn response_model(
+    ctx: &ResponseContext,
+    response_usage_model: Option<String>,
+    response_model: Option<&str>,
+) -> String {
+    if ctx.app_type_str == "kilo" {
+        return ctx
+            .outbound_model
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
+    }
+
+    response_usage_model
+        .filter(|model| !model.is_empty())
+        .or_else(|| {
+            response_model
+                .filter(|model| !model.is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| ctx.outbound_model.clone())
+        .or_else(|| ctx.request_model.clone())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
 /// 创建使用量收集器
 pub(crate) fn create_usage_collector(
-    ctx: &RequestContext,
+    ctx: &ResponseContext,
     state: &ProxyState,
     status_code: u16,
     parser_config: &UsageParserConfig,
+    provider_id: &str,
 ) -> Option<SseUsageCollector> {
     let logging_enabled = state
         .config
@@ -823,8 +1005,8 @@ pub(crate) fn create_usage_collector(
     }
 
     let state = state.clone();
-    let provider_id = ctx.provider.id.clone();
-    let rates = crate::provider::billing_rates(&ctx.provider);
+    let provider_id = provider_id.to_string();
+    let rates = ctx.rates;
     let request_model = ctx.request_model.clone();
     let reasoning_effort = ctx.reasoning_effort.clone();
     // 流式事件缺失模型名时的归因兜底：映射后的出站模型（路由接管真值）优先，
@@ -832,7 +1014,8 @@ pub(crate) fn create_usage_collector(
     let fallback_model = ctx
         .outbound_model
         .clone()
-        .unwrap_or_else(|| ctx.request_model.clone());
+        .or_else(|| ctx.request_model.clone())
+        .unwrap_or_else(|| "unknown".to_string());
     // 用 ctx 的 app_type 而不是 parser_config 的：Claude Desktop 流式透传复用
     // CLAUDE_PARSER_CONFIG（app_type_str="claude"），按 parser_config 记账会把
     // claude-desktop 的行错记到 claude 名下，导致供应商计价覆盖解析不到。
@@ -843,6 +1026,7 @@ pub(crate) fn create_usage_collector(
     let model_extractor = parser_config.model_extractor;
     let session_id = ctx.session_id.clone();
     let usage_request_id = ctx.usage_request_id.clone();
+    let is_kilo = ctx.app_type_str == "kilo";
 
     // Gemini may send only {"error": ...} after the HTTP 200 headers.
     let gemini_protocol = parser_config.app_type_str == "gemini";
@@ -878,7 +1062,7 @@ pub(crate) fn create_usage_collector(
             let state = state.clone();
             let provider_id = provider_id.clone();
             let session_id = session_id.clone();
-            let request_model = request_model.clone();
+            let request_model = request_model.clone().unwrap_or_else(|| model.clone());
             let reasoning_effort = reasoning_effort.clone();
             let outbound_model = fallback_model.clone();
             let usage_request_id = usage_request_id.clone();
@@ -899,7 +1083,7 @@ pub(crate) fn create_usage_collector(
                     first_token_ms,
                     true,
                     status_code,
-                    Some(session_id),
+                    session_id,
                     usage_request_id,
                     stream_error,
                 )
@@ -914,7 +1098,8 @@ pub(crate) fn create_usage_collector(
 #[allow(clippy::too_many_arguments)]
 fn spawn_log_usage(
     state: &ProxyState,
-    ctx: &RequestContext,
+    ctx: &ResponseContext,
+    provider_id: &str,
     speed: super::usage::codex_pricing::SpeedTier,
     usage: TokenUsage,
     model: &str,
@@ -930,8 +1115,8 @@ fn spawn_log_usage(
     }
 
     let state = state.clone();
-    let provider_id = ctx.provider.id.clone();
-    let rates = crate::provider::billing_rates(&ctx.provider);
+    let provider_id = provider_id.to_string();
+    let rates = ctx.rates;
     let app_type_str = ctx.app_type_str.to_string();
     let model = model.to_string();
     let request_model = request_model.to_string();
@@ -940,8 +1125,9 @@ fn spawn_log_usage(
     let outbound_model = ctx
         .outbound_model
         .clone()
-        .unwrap_or_else(|| ctx.request_model.clone());
-    let latency_ms = ctx.latency_ms();
+        .or_else(|| ctx.request_model.clone())
+        .unwrap_or_else(|| model.to_string());
+    let latency_ms = ctx.start_time.elapsed().as_millis() as u64;
     let session_id = ctx.session_id.clone();
     let usage_request_id = ctx.usage_request_id.clone();
 
@@ -961,7 +1147,7 @@ fn spawn_log_usage(
             None,
             is_streaming,
             status_code,
-            Some(session_id),
+            session_id,
             usage_request_id,
             None,
         )
@@ -983,8 +1169,12 @@ pub(crate) fn usage_logging_enabled(state: &ProxyState) -> bool {
 /// （路由接管映射后的真值，无映射时等于 request_model）。该模式的语义是
 /// 「按代理发出的请求计价、不信任上游回显」，接管场景下发出的请求模型是
 /// 映射后的 Y 而非客户端别名 X，按 X 计价会用错定价表行。
+///
+/// 供通用响应处理器与 Kilo 旁路统计共用。Kilo 不经 `RequestContext`，
+/// 直接用实际 Provider、出站模型等上下文调用本函数，避免重新选择 Provider
+/// 或引入 Kilo 当前没有的故障转移/请求改写。
 #[allow(clippy::too_many_arguments)]
-async fn log_usage_internal(
+pub(crate) async fn log_usage_internal(
     state: &ProxyState,
     provider_id: &str,
     rates: crate::provider::BillingRates,
@@ -3133,8 +3323,15 @@ mod tests {
                     headers,
                     Bytes::from(format!("data: {event}\n\ndata: [DONE]\n\n")),
                 );
-                let result =
-                    handle_streaming(upstream, &ctx, &state, &CODEX_PARSER_CONFIG, None).await;
+                let result = handle_streaming(
+                    upstream,
+                    &ResponseContext::from_request(&ctx),
+                    &state,
+                    &CODEX_PARSER_CONFIG,
+                    None,
+                    "p1",
+                )
+                .await;
                 result.into_body().collect().await.unwrap();
             } else {
                 headers.insert("content-type", "application/json".parse().unwrap());
@@ -3143,9 +3340,16 @@ mod tests {
                     headers,
                     Bytes::from(response.to_string()),
                 );
-                handle_non_streaming(upstream, &ctx, &state, &CODEX_PARSER_CONFIG, None)
-                    .await
-                    .unwrap();
+                handle_non_streaming(
+                    upstream,
+                    &ResponseContext::from_request(&ctx),
+                    &state,
+                    &CODEX_PARSER_CONFIG,
+                    None,
+                    "p1",
+                )
+                .await
+                .unwrap();
             }
             let (multiplier, cost): (f64,f64) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 loop {
@@ -3189,6 +3393,7 @@ mod tests {
         )
         .await
         .unwrap();
+        let ctx = ResponseContext::from_request(&ctx);
 
         let sse = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"grok-4.5-build-free\",\"role\":\"assistant\",\"content\":[]}}\n\n";
         let mut headers = HeaderMap::new();
@@ -3200,6 +3405,7 @@ mod tests {
             &state,
             &crate::proxy::handler_config::CLAUDE_PARSER_CONFIG,
             None,
+            "p1",
         )
         .await;
         assert!(resp.headers().get("content-length").is_none());
@@ -3219,6 +3425,7 @@ mod tests {
             &state,
             &crate::proxy::handler_config::CLAUDE_PARSER_CONFIG,
             None,
+            "p1",
         )
         .await;
         assert_eq!(encoded_resp.headers()["content-encoding"], "gzip");
@@ -3254,6 +3461,7 @@ mod tests {
         )
         .await
         .unwrap();
+        let ctx = ResponseContext::from_request(&ctx);
 
         let body = serde_json::json!({
             "id": "msg_1",
@@ -3277,6 +3485,7 @@ mod tests {
             &state,
             &crate::proxy::handler_config::CLAUDE_PARSER_CONFIG,
             None,
+            "p1",
         )
         .await
         .unwrap();
