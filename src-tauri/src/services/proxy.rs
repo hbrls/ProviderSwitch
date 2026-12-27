@@ -243,6 +243,12 @@ impl ProxyService {
         }
     }
 
+    pub(crate) async fn clear_active_target(&self, app_type: &AppType) {
+        if let Some(server) = self.server.read().await.as_ref() {
+            server.clear_active_target(app_type.as_str()).await;
+        }
+    }
+
     pub(crate) async fn emit(&self, event: &str, payload: Value) {
         if let Some(handle) = self.app_handle.read().await.as_ref() {
             if let Err(error) = handle.emit(event, payload) {
