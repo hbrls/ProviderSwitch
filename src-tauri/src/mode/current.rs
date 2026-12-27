@@ -125,6 +125,12 @@ pub fn local_direct_pointer(app: &AppType) -> Option<String> {
     crate::settings::get_current_provider(app)
 }
 
+/// 数据库记录的原始直连指针，不使用设备本地记录覆盖。
+/// 用于 Kilo 供应商初始化及删除后的指针修复。
+pub fn database_direct_pointer(db: &Database, app: &AppType) -> Result<Option<String>, AppError> {
+    db.get_current_provider(app)
+}
+
 /// 正在用的那家的 id（同 [`provider_for`] 的 `InUse`），只看本机记录、不查数据库：给已经
 /// 拿着连接锁的会话导入用，再取锁会死锁。
 pub(crate) fn id_in_use(app: &AppType) -> Option<String> {
