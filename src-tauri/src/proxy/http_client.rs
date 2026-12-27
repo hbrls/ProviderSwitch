@@ -15,7 +15,6 @@ struct ProxyHttpState {
     client: Option<Client>,
     generation: u64,
     no_redirect: Option<Client>,
-    https_only: Option<Client>,
 }
 
 static PROXY_STATE: RwLock<ProxyHttpState> = RwLock::new(ProxyHttpState {
@@ -23,7 +22,6 @@ static PROXY_STATE: RwLock<ProxyHttpState> = RwLock::new(ProxyHttpState {
     client: None,
     generation: 0,
     no_redirect: None,
-    https_only: None,
 });
 
 /// 不走任何代理的客户端：上游是本机地址（Ollama、LM Studio 等）时使用
@@ -152,7 +150,6 @@ pub fn apply_proxy(proxy_url: Option<&str>) -> Result<(), String> {
         client: Some(client),
         generation: state.generation.wrapping_add(1),
         no_redirect: None,
-        https_only: None,
     };
     let previous = std::mem::replace(&mut *state, next);
     drop(state);
@@ -204,7 +201,6 @@ pub(crate) fn adopt_system_proxy_candidate(candidate: Client, generation: u64) {
     state.client = Some(candidate);
     state.generation = generation.wrapping_add(1);
     state.no_redirect = None;
-    state.https_only = None;
     drop(state);
     log::info!("[GlobalProxy] [GP-011] System proxy changed, rebuilt client for the current one");
 }
@@ -323,7 +319,6 @@ fn base_builder() -> reqwest::ClientBuilder {
 #[derive(Clone, Copy)]
 enum SecondarySlot {
     NoRedirect,
-    HttpsOnly,
 }
 
 fn build_no_redirect_client(proxy_url: Option<&str>) -> Result<Client, String> {
@@ -331,10 +326,6 @@ fn build_no_redirect_client(proxy_url: Option<&str>) -> Result<Client, String> {
         base_builder().redirect(reqwest::redirect::Policy::none()),
         proxy_url,
     )
-}
-
-fn build_https_only_client(proxy_url: Option<&str>) -> Result<Client, String> {
-    build_client_from(base_builder().https_only(true), proxy_url)
 }
 
 fn get_or_init_secondary(slot: SecondarySlot) -> Result<Client, String> {
@@ -345,7 +336,6 @@ fn get_or_init_secondary(slot: SecondarySlot) -> Result<Client, String> {
                 .map_err(|_| "Failed to read HTTP client state: lock poisoned".to_string())?;
             let cached = match slot {
                 SecondarySlot::NoRedirect => state.no_redirect.as_ref(),
-                SecondarySlot::HttpsOnly => state.https_only.as_ref(),
             };
             if let Some(client) = cached {
                 return Ok(client.clone());
@@ -355,7 +345,6 @@ fn get_or_init_secondary(slot: SecondarySlot) -> Result<Client, String> {
 
         let client = match slot {
             SecondarySlot::NoRedirect => build_no_redirect_client(proxy_url.as_deref())?,
-            SecondarySlot::HttpsOnly => build_https_only_client(proxy_url.as_deref())?,
         };
 
         let mut state = PROXY_STATE
@@ -367,7 +356,6 @@ fn get_or_init_secondary(slot: SecondarySlot) -> Result<Client, String> {
         }
         let target = match slot {
             SecondarySlot::NoRedirect => &mut state.no_redirect,
-            SecondarySlot::HttpsOnly => &mut state.https_only,
         };
         return Ok(target.get_or_insert(client).clone());
     }
@@ -390,13 +378,6 @@ fn direct_no_redirect_client() -> Result<Client, String> {
 /// 的请求用它：reqwest 跨主机重定向时只剥掉标准认证头，自定义头会被带到新主机。
 pub fn no_redirect() -> Result<Client, String> {
     get_or_init_secondary(SecondarySlot::NoRedirect)
-}
-
-/// 只走 https 的客户端（跳转到 http 直接报错），代理设置与全局客户端一致。
-/// 带 `Authorization` 的请求用它：reqwest 只在换主机或换端口时去掉认证头，同主机
-/// 同端口从 https 跳到 http（非默认端口时会发生）会把凭据明文发出去。
-pub fn https_only() -> Result<Client, String> {
-    get_or_init_secondary(SecondarySlot::HttpsOnly)
 }
 
 /// A one-off no-redirect client for an explicit proxy (`None` follows the system
@@ -951,30 +932,17 @@ mod tests {
 
     #[test]
     #[serial_test::serial]
-    fn test_secondary_clients_lazy_init_and_invalidate_on_proxy_change() {
+    fn test_no_redirect_client_lazy_init_and_invalidate_on_proxy_change() {
         // 先确保全局客户端处于直连态；辅助槽位应保持未构建
         apply_proxy(None).expect("reset proxy to direct");
         let gen_before = {
             let state = PROXY_STATE.read().unwrap();
             assert!(state.no_redirect.is_none());
-            assert!(state.https_only.is_none());
             state.generation
         };
 
-        // 首次调用按需构建对应槽位，不触碰另一个槽位
         let _ = no_redirect().expect("lazy build no_redirect");
-        {
-            let state = PROXY_STATE.read().unwrap();
-            assert!(state.no_redirect.is_some());
-            assert!(state.https_only.is_none());
-        }
-
-        let _ = https_only().expect("lazy build https_only");
-        {
-            let state = PROXY_STATE.read().unwrap();
-            assert!(state.no_redirect.is_some());
-            assert!(state.https_only.is_some());
-        }
+        assert!(PROXY_STATE.read().unwrap().no_redirect.is_some());
 
         // 无效代理 URL 不能破坏现有缓存与代理记录
         assert!(apply_proxy(Some("://bad-proxy")).is_err());
@@ -982,7 +950,6 @@ mod tests {
             let state = PROXY_STATE.read().unwrap();
             assert_eq!(state.generation, gen_before);
             assert!(state.no_redirect.is_some());
-            assert!(state.https_only.is_some());
         }
 
         // 切换有效代理后递增代际并清空辅助槽位，后续首次调用按新代理重建
@@ -992,7 +959,6 @@ mod tests {
             assert_eq!(state.generation, gen_before.wrapping_add(1));
             assert_eq!(state.proxy_url.as_deref(), Some("http://127.0.0.1:7890"));
             assert!(state.no_redirect.is_none());
-            assert!(state.https_only.is_none());
         }
 
         let _ = no_redirect().expect("rebuild no_redirect with new proxy");
