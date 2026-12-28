@@ -94,14 +94,6 @@ describe("frontend copies of backend constants", () => {
     expect(WARN_BELOW_PERCENT).toBe(backend.quotaWarnBelowPercent);
   });
 
-  it("displays both Kimi monthly tiers emitted by the backend", () => {
-    expect(
-      Object.keys(TIER_I18N_KEYS).filter((name) =>
-        name.startsWith("kimi_monthly_"),
-      ),
-    ).toEqual(backend.kimiMonthlyTiers);
-  });
-
   it("offers USD plus exactly the currencies the backend fetches rates for", () => {
     // Compared as sets: the menu order is a UI choice, not the backend's
     // fetch order.

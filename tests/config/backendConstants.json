@@ -139,10 +139,6 @@
     "https://ollama.com.example.com/v1": false,
     "https://relay.example.com/api.deepseek.com": false
   },
-  "kimiMonthlyTiers": [
-    "kimi_monthly_total",
-    "kimi_monthly_code"
-  ],
   "quotaWarnBelowPercent": 20.0,
   "exchangeRateCurrencies": [
     "CNY",

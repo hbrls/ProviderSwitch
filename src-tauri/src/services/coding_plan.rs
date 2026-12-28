@@ -4,8 +4,8 @@
 //! Ollama Cloud、小米 MiMo Token Plan、OpenKodo 的套餐额度查询。复用 subscription 模块的 SubscriptionQuota / QuotaTier 类型。
 
 use super::subscription::{
-    CredentialStatus, QuotaTier, SubscriptionQuota, TIER_CREDITS, TIER_FIVE_HOUR,
-    TIER_KIMI_MONTHLY_CODE, TIER_KIMI_MONTHLY_TOTAL, TIER_MONTHLY, TIER_WEEKLY_LIMIT,
+    CredentialStatus, QuotaTier, SubscriptionQuota, TIER_CREDITS, TIER_FIVE_HOUR, TIER_MONTHLY,
+    TIER_WEEKLY_LIMIT,
 };
 use super::usage_http::{parse_f64, send_for_json, JsonReply};
 use crate::codex_config::codex_url_host_matches_any;
@@ -277,36 +277,13 @@ pub(crate) async fn query_kimi_at(
         }
     }
 
-    // 总体用量（周限额）
-    if let Some(usage) = body.get("usage") {
-        let limit = usage.get("limit").and_then(parse_f64).unwrap_or(1.0);
-        let remaining = usage.get("remaining").and_then(parse_f64).unwrap_or(0.0);
-        let resets_at = usage.get("resetTime").and_then(extract_reset_time);
-
-        let used = (limit - remaining).max(0.0);
-        let utilization = if limit > 0.0 {
-            (used / limit) * 100.0
-        } else {
-            0.0
-        };
-        tiers.push(QuotaTier {
-            name: "weekly_limit".to_string(),
-            utilization,
-            resets_at,
-            used_value_usd: None,
-            pace_window: Default::default(),
-            max_value_usd: None,
-        });
-    }
-
-    // 新套餐只有 usages 比例字段，月总额度与月编程额度是两个独立的桶。
+    // Kimi 已取消周限额，响应里的 `usage` / `limit_7d` / `limit_month_code` 不再读取；
+    // 月档只取与 Kimi 会员共享的月总额度 `limit_month_total`。
     // 旧计数字段存在时保留其结果（部分旧套餐的 ratio 曾返回 0），只补缺失的档位。
     if let Some(usages) = body.get("usages") {
         for (field, name) in [
             ("limit_5h", TIER_FIVE_HOUR),
-            ("limit_7d", TIER_WEEKLY_LIMIT),
-            ("limit_month_total", TIER_KIMI_MONTHLY_TOTAL),
-            ("limit_month_code", TIER_KIMI_MONTHLY_CODE),
+            ("limit_month_total", TIER_MONTHLY),
         ] {
             if tiers.iter().any(|tier| tier.name == name) {
                 continue;
@@ -2125,7 +2102,7 @@ mod tests {
     use serde_json::json;
 
     #[tokio::test]
-    async fn kimi_global_monthly_tiers_do_not_invent_weekly_quota() {
+    async fn kimi_shows_only_five_hour_and_monthly_total() {
         ensure_no_proxy_for_loopback();
         let body = json!({
             "limits": [{"detail": {"limit": "100", "remaining": "77",
@@ -2145,11 +2122,10 @@ mod tests {
 
         assert_eq!(*paths.lock().unwrap(), ["/coding/v1/usages"]);
         assert!(quota.success);
-        assert_eq!(quota.tiers.len(), 3);
+        assert_eq!(quota.tiers.len(), 2);
         for (tier, (name, used, reset)) in quota.tiers.iter().zip([
             (TIER_FIVE_HOUR, 23.0, "2030-01-01T05:00:00Z"),
-            ("kimi_monthly_total", 40.0, "2030-02-01T00:00:00Z"),
-            ("kimi_monthly_code", 35.0, "2030-02-01T00:00:00Z"),
+            (TIER_MONTHLY, 40.0, "2030-02-01T00:00:00Z"),
         ]) {
             assert_eq!(tier.name, name);
             assert!((tier.utilization - used).abs() < 1e-9);
@@ -2158,25 +2134,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kimi_ratio_only_tiers_support_weekly_and_zero_usage() {
+    async fn kimi_ignores_retired_weekly_and_coding_pools() {
         ensure_no_proxy_for_loopback();
-        let body = json!({"usages": {
-            "limit_5h": {"used_ratio": 0, "reset_time": "2030-01-01T05:00:00Z"},
-            "limit_7d": {"used_ratio": "0.6", "reset_time": "2030-01-08T00:00:00Z"}
-        }});
+        let body = json!({
+            "usage": {"limit": "100", "remaining": "40", "resetTime": "2030-01-08T00:00:00Z"},
+            "usages": {
+                "limit_5h": {"used_ratio": 0, "reset_time": "2030-01-01T05:00:00Z"},
+                "limit_7d": {"used_ratio": "0.6", "reset_time": "2030-01-08T00:00:00Z"},
+                "limit_month_code": {"used_ratio": 0.9}
+            }
+        });
         let (base, handle) = spawn_once_server(Some(http_response("200 OK", &body.to_string())));
         let quota = query_kimi_at(&base, "test-key").await.unwrap();
         handle.join().unwrap();
 
-        assert_eq!(quota.tiers.len(), 2);
+        assert_eq!(quota.tiers.len(), 1);
         assert_eq!(quota.tiers[0].name, TIER_FIVE_HOUR);
         assert_eq!(quota.tiers[0].utilization, 0.0);
-        assert_eq!(quota.tiers[1].name, TIER_WEEKLY_LIMIT);
-        assert_eq!(quota.tiers[1].utilization, 60.0);
-        assert_eq!(
-            quota.tiers[1].resets_at.as_deref(),
-            Some("2030-01-08T00:00:00Z")
-        );
     }
 
     #[tokio::test]
@@ -2184,8 +2158,10 @@ mod tests {
         ensure_no_proxy_for_loopback();
         let body = json!({
             "limits": [{"detail": {"limit": "100", "remaining": "75"}}],
-            "usage": {"limit": "100", "remaining": "40"},
-            "usages": {"limit_5h": {"used_ratio": 0}, "limit_7d": {"used_ratio": 0}}
+            "usages": {
+                "limit_5h": {"used_ratio": 0},
+                "limit_month_total": {"used_ratio": 0.6}
+            }
         });
         let (base, handle) = spawn_once_server(Some(http_response("200 OK", &body.to_string())));
         let quota = query_kimi_at(&base, "test-key").await.unwrap();
@@ -2194,7 +2170,7 @@ mod tests {
         assert_eq!(quota.tiers.len(), 2);
         assert_eq!(quota.tiers[0].name, TIER_FIVE_HOUR);
         assert_eq!(quota.tiers[0].utilization, 25.0);
-        assert_eq!(quota.tiers[1].name, TIER_WEEKLY_LIMIT);
+        assert_eq!(quota.tiers[1].name, TIER_MONTHLY);
         assert_eq!(quota.tiers[1].utilization, 60.0);
     }
 
@@ -2203,9 +2179,7 @@ mod tests {
         ensure_no_proxy_for_loopback();
         let body = json!({"usages": {
             "limit_5h": null,
-            "limit_7d": {"reset_time": "2030-01-08T00:00:00Z"},
-            "limit_month_total": {"used_ratio": "NaN"},
-            "limit_month_code": {"used_ratio": -0.1}
+            "limit_month_total": {"used_ratio": "NaN"}
         }});
         let (base, handle) = spawn_once_server(Some(http_response("200 OK", &body.to_string())));
         let quota = query_kimi_at(&base, "test-key").await.unwrap();

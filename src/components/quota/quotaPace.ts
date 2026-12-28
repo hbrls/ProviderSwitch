@@ -57,8 +57,6 @@ const FIXED_TIER_WINDOW_MS: Record<string, number> = {
 /** 按自然月重置的档位：由重置时间倒推上月同日，得到当月准确天数（28–31 天） */
 const CALENDAR_MONTH_TIERS = new Set([
   "monthly",
-  "kimi_monthly_total",
-  "kimi_monthly_code",
   "premium",
   "completions",
   "chat",

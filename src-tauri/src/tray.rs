@@ -125,8 +125,6 @@ pub struct TrayTexts {
     pub tier_weekly: &'static str,
     pub tier_fable: &'static str,
     pub tier_monthly: &'static str,
-    pub tier_kimi_monthly_total: &'static str,
-    pub tier_kimi_monthly_code: &'static str,
     pub tier_thirty_day: &'static str,
     pub tier_credits: &'static str,
     pub tier_gemini_pro: &'static str,
@@ -236,8 +234,6 @@ impl TrayTexts {
                 tier_weekly: "Weekly",
                 tier_fable: "Fable",
                 tier_monthly: "Monthly",
-                tier_kimi_monthly_total: "Monthly total",
-                tier_kimi_monthly_code: "Monthly coding",
                 tier_thirty_day: "30-day",
                 tier_credits: "Credits",
                 tier_gemini_pro: "Pro",
@@ -308,8 +304,6 @@ impl TrayTexts {
                 tier_weekly: "每周",
                 tier_fable: "Fable",
                 tier_monthly: "每月",
-                tier_kimi_monthly_total: "月总额度",
-                tier_kimi_monthly_code: "月编程额度",
                 tier_thirty_day: "30 天",
                 tier_credits: "额度",
                 tier_gemini_pro: "Pro",
@@ -405,8 +399,6 @@ enum TierGroup {
     Weekly,
     Fable,
     Monthly,
-    KimiMonthlyTotal,
-    KimiMonthlyCode,
     Credits,
     GeminiPro,
     GeminiFlash,
@@ -436,8 +428,6 @@ const TIER_GROUPS: &[(TierGroup, &[&str])] = {
         ),
         (TierGroup::Fable, &[s::TIER_SEVEN_DAY_FABLE]),
         (TierGroup::Monthly, &[s::TIER_MONTHLY, s::TIER_THIRTY_DAY]),
-        (TierGroup::KimiMonthlyTotal, &[s::TIER_KIMI_MONTHLY_TOTAL]),
-        (TierGroup::KimiMonthlyCode, &[s::TIER_KIMI_MONTHLY_CODE]),
         (TierGroup::Credits, &[s::TIER_CREDITS]),
         (TierGroup::GeminiPro, &[s::TIER_GEMINI_PRO]),
         (TierGroup::GeminiFlash, &[s::TIER_GEMINI_FLASH]),
@@ -475,8 +465,6 @@ fn tier_label(texts: &TrayTexts, group: TierGroup, tier_name: &str) -> &'static 
             texts.tier_thirty_day
         }
         TierGroup::Monthly => texts.tier_monthly,
-        TierGroup::KimiMonthlyTotal => texts.tier_kimi_monthly_total,
-        TierGroup::KimiMonthlyCode => texts.tier_kimi_monthly_code,
         TierGroup::Credits => texts.tier_credits,
         TierGroup::GeminiPro => texts.tier_gemini_pro,
         TierGroup::GeminiFlash => texts.tier_gemini_flash,
@@ -498,8 +486,6 @@ fn tier_short_label(texts: &TrayTexts, group: TierGroup, tier_name: &str) -> &'s
         TierGroup::Fable => "Fable",
         TierGroup::Monthly if tier_name == crate::services::subscription::TIER_THIRTY_DAY => "30d",
         TierGroup::Monthly => "Mo",
-        TierGroup::KimiMonthlyTotal => "Mo total",
-        TierGroup::KimiMonthlyCode => "Mo code",
         TierGroup::Credits => texts.tier_credits,
         TierGroup::GeminiPro => "Pro",
         TierGroup::GeminiFlash => "Flash",
@@ -549,10 +535,9 @@ fn tier_window_seconds(group: TierGroup, tier_name: &str, resets_at: Option<&str
         TierGroup::Monthly if tier_name == crate::services::subscription::TIER_THIRTY_DAY => {
             Some(THIRTY_DAY_SECS)
         }
-        TierGroup::Monthly
-        | TierGroup::KimiMonthlyTotal
-        | TierGroup::KimiMonthlyCode
-        | TierGroup::Premium => resets_at.and_then(calendar_month_window_seconds),
+        TierGroup::Monthly | TierGroup::Premium => {
+            resets_at.and_then(calendar_month_window_seconds)
+        }
         TierGroup::Credits => None,
     }
 }

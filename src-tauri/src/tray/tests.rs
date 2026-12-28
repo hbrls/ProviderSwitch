@@ -527,36 +527,28 @@ fn fable_stays_separate_and_weekly_aliases_use_the_highest() {
 }
 
 #[test]
-fn kimi_monthly_pools_stay_separate_in_the_tray() {
+fn kimi_shows_only_five_hour_and_monthly_in_the_tray() {
     let quota = make_quota(
         "kimi_oauth",
         true,
-        vec![
-            tier(TIER_FIVE_HOUR, 23.0),
-            tier("kimi_monthly_total", 40.0),
-            tier("kimi_monthly_code", 35.0),
-        ],
+        vec![tier(TIER_FIVE_HOUR, 23.0), tier(TIER_MONTHLY, 40.0)],
     );
     assert_eq!(
         sub_title(&en(), &quota).as_deref(),
-        Some("5-hour 77% left · Monthly total 60% left · Monthly coding 65% left")
+        Some("5-hour 77% left · Monthly 60% left")
     );
     let result = usage_result(
         true,
         vec![
             usage_data(Some(TIER_FIVE_HOUR), 23.0),
-            usage_data(Some("kimi_monthly_total"), 40.0),
-            usage_data(Some("kimi_monthly_code"), 35.0),
+            usage_data(Some(TIER_MONTHLY), 40.0),
         ],
     );
     let Some(QuotaView::Lines { lines, .. }) = format_script_result(&zh(), &result, 123) else {
         panic!("expected lines");
     };
     let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
-    assert_eq!(
-        texts,
-        ["5 小时剩余 77%", "月总额度剩余 60%", "月编程额度剩余 65%"]
-    );
+    assert_eq!(texts, ["5 小时剩余 77%", "每月剩余 60%"]);
 }
 
 #[test]
@@ -3437,8 +3429,6 @@ fn panel_quota_emits_short_labels_and_distinguishes_monthly_and_kimi_tiers() {
             tier(s::TIER_FIVE_HOUR, 10.0),
             tier(s::TIER_WEEKLY_LIMIT, 20.0),
             tier(s::TIER_MONTHLY, 30.0),
-            tier(s::TIER_KIMI_MONTHLY_TOTAL, 40.0),
-            tier(s::TIER_KIMI_MONTHLY_CODE, 50.0),
             tier(s::TIER_CREDITS, 60.0),
         ],
     );
@@ -3455,14 +3445,7 @@ fn panel_quota_emits_short_labels_and_distinguishes_monthly_and_kimi_tiers() {
         .collect();
     assert_eq!(
         en_labels,
-        vec![
-            Some("5h"),
-            Some("7d"),
-            Some("Mo"),
-            Some("Mo total"),
-            Some("Mo code"),
-            Some("Credits"),
-        ]
+        vec![Some("5h"), Some("7d"), Some("Mo"), Some("Credits"),]
     );
     assert_eq!(en_panel.reset_credits, Some(2));
     assert!(!en_panel.shows_used);
