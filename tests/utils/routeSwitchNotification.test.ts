@@ -5,9 +5,6 @@ import type { RouteSwitchResult } from "@/types/proxy";
 import type { AppId } from "@/lib/api/types";
 import en from "@/i18n/locales/en.json";
 import zh from "@/i18n/locales/zh.json";
-import tw from "@/i18n/locales/zh-TW.json";
-import ja from "@/i18n/locales/ja.json";
-import tr from "@/i18n/locales/tr.json";
 
 async function translate(locale = "zh") {
   const i18n = createInstance();
@@ -16,9 +13,6 @@ async function translate(locale = "zh") {
     resources: {
       en: { translation: en },
       zh: { translation: zh },
-      "zh-TW": { translation: tw },
-      ja: { translation: ja },
-      tr: { translation: tr },
     },
     interpolation: { escapeValue: false },
   });
@@ -102,7 +96,7 @@ describe("route switch notifications", () => {
     ).toBe("已记住供应商 B，客户端接入路由或聚合后使用。");
   });
 
-  it.each(["en", "zh", "zh-TW", "ja", "tr"])(
+  it.each(["en", "zh"])(
     "has complete translations and interpolation for %s",
     async (locale) => {
       const t = await translate(locale);

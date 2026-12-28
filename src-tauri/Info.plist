@@ -11,13 +11,7 @@
   <key>CFBundleLocalizations</key>
   <array>
     <string>zh-Hans</string>
-    <string>zh-Hant</string>
     <string>en</string>
-    <string>de</string>
-    <string>ja</string>
-    <string>ko</string>
-    <string>ru</string>
-    <string>tr</string>
   </array>
 
   <!-- 注册 ccswitch:// 自定义 URL 协议，用于深链接导入 -->

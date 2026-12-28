@@ -519,7 +519,7 @@ pub struct UsageDisplaySettings {
 
 /// 界面支持的语言，顺序同设置页下拉。前端 `src/i18n/languages.ts` 的 `LANGUAGES`
 /// 由 `tray::tests::languages_match_shared_fixture` 生成的 `tests/config/languages.json` 比对。
-pub(crate) const LANGUAGES: &[&str] = &["zh", "zh-TW", "en", "de", "ja", "ko", "ru", "tr"];
+pub(crate) const LANGUAGES: &[&str] = &["zh", "en"];
 
 /// 应用设置结构
 ///
@@ -1987,26 +1987,6 @@ mod tests {
             Some("updated-provider")
         );
         assert!(!settings_store().is_poisoned());
-    }
-
-    #[test]
-    fn russian_language_survives_normalization() {
-        let mut settings = AppSettings {
-            language: Some("ru".into()),
-            ..Default::default()
-        };
-        settings.normalize_paths();
-        assert_eq!(settings.language.as_deref(), Some("ru"));
-    }
-
-    #[test]
-    fn korean_language_survives_normalization() {
-        let mut settings = AppSettings {
-            language: Some("ko".into()),
-            ..Default::default()
-        };
-        settings.normalize_paths();
-        assert_eq!(settings.language.as_deref(), Some("ko"));
     }
 
     #[test]

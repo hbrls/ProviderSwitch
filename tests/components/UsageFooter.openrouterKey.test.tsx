@@ -4,73 +4,34 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { beforeAll, describe, expect, it } from "vitest";
 import en from "@/i18n/locales/en.json";
-import de from "@/i18n/locales/de.json";
-import ru from "@/i18n/locales/ru.json";
 import zh from "@/i18n/locales/zh.json";
-import zhTW from "@/i18n/locales/zh-TW.json";
-import ja from "@/i18n/locales/ja.json";
-import ko from "@/i18n/locales/ko.json";
-import tr from "@/i18n/locales/tr.json";
 import UsageFooter from "@/components/UsageFooter";
 import type { UsageData } from "@/types";
 import { usageKeys } from "@/lib/query/usage";
 import { createTestQueryClient } from "../utils/testQueryClient";
 
-type SupportedLang = "en" | "de" | "ru" | "zh" | "zh-TW" | "ja" | "ko" | "tr";
+type SupportedLang = "en" | "zh";
 
-const LANGS: SupportedLang[] = [
-  "en",
-  "de",
-  "ru",
-  "zh",
-  "zh-TW",
-  "ja",
-  "ko",
-  "tr",
-];
+const LANGS: SupportedLang[] = ["en", "zh"];
 
 const EXPECTED_LEFT: Record<SupportedLang, string> = {
   en: "Key left 42.50 USD",
-  de: "Restlimit 42.50 USD",
-  ru: "Осталось 42.50 USD",
   zh: "Key 剩余 42.50 USD",
-  "zh-TW": "Key 剩餘 42.50 USD",
-  ja: "残り上限 42.50 USD",
-  ko: "남은 한도 42.50 USD",
-  tr: "Kalan limit 42.50 USD",
 };
 
 const EXPECTED_USED: Record<SupportedLang, string> = {
   en: "Used 7.50 USD",
-  de: "Verbraucht 7.50 USD",
-  ru: "Потрачено 7.50 USD",
   zh: "已用 7.50 USD",
-  "zh-TW": "已用 7.50 USD",
-  ja: "使用済み 7.50 USD",
-  ko: "사용됨 7.50 USD",
-  tr: "Kullanılan 7.50 USD",
 };
 
 const EXPECTED_FULL_REMAINING: Record<SupportedLang, string> = {
   en: "Remaining limit 42.50 USD",
-  de: "Verbleibendes Limit 42.50 USD",
-  ru: "Остаток лимита 42.50 USD",
   zh: "剩余额度 42.50 USD",
-  "zh-TW": "剩餘額度 42.50 USD",
-  ja: "残り上限 42.50 USD",
-  ko: "남은 한도 42.50 USD",
-  tr: "Kalan limit 42.50 USD",
 };
 
 const EXPECTED_BALANCE: Record<SupportedLang, string> = {
   en: "Balance 42.50 USD",
-  de: "Guthaben 42.50 USD",
-  ru: "Баланс 42.50 USD",
   zh: "余额 42.50 USD",
-  "zh-TW": "餘額 42.50 USD",
-  ja: "残高 42.50 USD",
-  ko: "잔액 42.50 USD",
-  tr: "Bakiye 42.50 USD",
 };
 
 const testI18n = createInstance();
@@ -84,13 +45,7 @@ beforeAll(async () => {
     load: "currentOnly",
     resources: {
       en: { translation: en },
-      de: { translation: de },
-      ru: { translation: ru },
       zh: { translation: zh },
-      "zh-TW": { translation: zhTW },
-      ja: { translation: ja },
-      ko: { translation: ko },
-      tr: { translation: tr },
     },
     interpolation: { escapeValue: false },
   });

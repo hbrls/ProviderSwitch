@@ -15,12 +15,6 @@ describe("document language", () => {
     const expected: Array<[string, string]> = [
       ["en", "en"],
       ["zh", "zh-CN"],
-      ["zh-TW", "zh-TW"],
-      ["de", "de"],
-      ["ja", "ja"],
-      ["ko", "ko"],
-      ["tr", "tr"],
-      ["ru", "ru"],
     ];
     for (const [language, tag] of expected) {
       await i18n.changeLanguage(language);
@@ -33,9 +27,9 @@ describe("document language", () => {
     await i18n.changeLanguage("en");
     expect(document.documentElement.lang).toBe("en");
 
-    await syncLanguageFromSettings("ja");
+    await syncLanguageFromSettings("zh");
 
-    expect(document.documentElement.lang).toBe("ja");
+    expect(document.documentElement.lang).toBe("zh-CN");
   });
 
   it("syncs from a stored language without i18n and ignores unknown values", () => {

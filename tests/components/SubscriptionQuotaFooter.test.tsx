@@ -25,9 +25,7 @@ import {
 } from "@/types/subscription";
 import type { QuotaDisplay } from "@/components/quota/quotaRules";
 import zh from "@/i18n/locales/zh.json";
-import zhTW from "@/i18n/locales/zh-TW.json";
 import en from "@/i18n/locales/en.json";
-import ja from "@/i18n/locales/ja.json";
 
 const i18n = createInstance();
 const now = Date.parse("2026-09-09T12:00:00Z");
@@ -37,9 +35,7 @@ beforeAll(async () => {
     lng: "zh",
     resources: {
       zh: { translation: zh },
-      "zh-TW": { translation: zhTW },
       en: { translation: en },
-      ja: { translation: ja },
     },
     interpolation: { escapeValue: false },
   });
@@ -133,7 +129,6 @@ describe("Claude Fable subscription quota", () => {
 
   it.each([
     ["en", "5-hour 88% left", "Wk 75% · Fable 5%"],
-    ["ja", "5時間 残り 88%", "週 75% · Fable 5%"],
   ])(
     "uses short tier names on the merged line in %s",
     async (language, first, merged) => {
@@ -206,9 +201,7 @@ describe("Claude Fable subscription quota", () => {
   });
 
   it.each([
-    ["zh-TW", "Fable 剩餘 63%"],
     ["en", "Fable 63% left"],
-    ["ja", "Fable 残り 63%"],
   ])("localizes the Fable line in %s", async (language, text) => {
     await i18n.changeLanguage(language);
     renderQuota([{ name: "seven_day_fable", utilization: 37, resetsAt: null }]);
@@ -310,9 +303,7 @@ describe("Kimi monthly quota", () => {
 
   it.each([
     ["zh", "月总额度", "月编程额度"],
-    ["zh-TW", "月總額度", "月程式設計額度"],
     ["en", "Monthly total", "Monthly coding"],
-    ["ja", "月間合計", "月間コーディング"],
   ])(
     "shows separate localized monthly bars in %s",
     async (language, total, coding) => {

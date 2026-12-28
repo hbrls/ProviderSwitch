@@ -6,17 +6,7 @@
  */
 export const LANGUAGES = [
   { id: "zh", labelKey: "settings.languageOptionChinese", locale: "zh-CN" },
-  {
-    id: "zh-TW",
-    labelKey: "settings.languageOptionTraditionalChinese",
-    locale: "zh-TW",
-  },
   { id: "en", labelKey: "settings.languageOptionEnglish", locale: "en-US" },
-  { id: "de", labelKey: "settings.languageOptionGerman", locale: "de-DE" },
-  { id: "ja", labelKey: "settings.languageOptionJapanese", locale: "ja-JP" },
-  { id: "ko", labelKey: "settings.languageOptionKorean", locale: "ko-KR" },
-  { id: "ru", labelKey: "settings.languageOptionRussian", locale: "ru-RU" },
-  { id: "tr", labelKey: "settings.languageOptionTurkish", locale: "tr-TR" },
 ] as const;
 
 export type Language = (typeof LANGUAGES)[number]["id"];
@@ -45,7 +35,6 @@ export function isTraditionalChineseTag(tag: string): boolean {
 export function languageFromLocale(locale: string): Language {
   const tag = locale.toLowerCase();
   if (!tag) return DEFAULT_LANGUAGE;
-  if (isTraditionalChineseTag(tag)) return "zh-TW";
   const primary = tag.split("-")[0];
   const match = LANGUAGES.find((language) => language.id === primary);
   return match ? match.id : "en";

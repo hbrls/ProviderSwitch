@@ -11,14 +11,8 @@ const LOCALE_LOADERS: Record<
   Language,
   () => Promise<{ default: ResourceKey }>
 > = {
-  de: () => import("./locales/de.json"),
-  en: () => import("./locales/en.json"),
-  ja: () => import("./locales/ja.json"),
-  ko: () => import("./locales/ko.json"),
-  ru: () => import("./locales/ru.json"),
-  tr: () => import("./locales/tr.json"),
   zh: () => import("./locales/zh.json"),
-  "zh-TW": () => import("./locales/zh-TW.json"),
+  en: () => import("./locales/en.json"),
 };
 
 const inFlightLoads = new Map<Language, Promise<ResourceKey>>();
